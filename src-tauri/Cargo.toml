@@ -34,6 +34,9 @@ arboard = { version = "3", features = ["wayland-data-control"] }
 transcribe-rs = { version = "0.3.12", features = ["onnx"] }
 # transcribe-rs 0.3.12 is built against this exact ort API.
 ort = { version = "=2.0.0-rc.12", default-features = false }
+# Cohere Transcribe 2 Nano (optional second model): features and decoding done here.
+ndarray = "0.17"
+rustfft = "6"
 
 [profile.release]
 codegen-units = 1

@@ -67,6 +67,17 @@ pub enum LinuxPaste {
     CtrlShiftV,
 }
 
+/// Which speech model turns voice into text.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelKind {
+    /// NVIDIA Parakeet TDT 0.6B v3: fast, 25 European languages. The default.
+    #[default]
+    Parakeet,
+    /// Cohere Transcribe 2 Nano: 14 languages, optional download.
+    Cohere,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Replacement {
     pub from: String,
@@ -78,6 +89,7 @@ pub struct Replacement {
 pub struct Settings {
     pub trigger: Trigger,
     pub mode: Mode,
+    pub model: ModelKind,
     pub play_sounds: bool,
     pub add_trailing_space: bool,
     pub restore_clipboard: bool,
@@ -119,6 +131,7 @@ impl Default for Settings {
         Self {
             trigger: Trigger::platform_default(),
             mode: Mode::Smart,
+            model: ModelKind::Parakeet,
             play_sounds: true,
             add_trailing_space: true,
             restore_clipboard: true,

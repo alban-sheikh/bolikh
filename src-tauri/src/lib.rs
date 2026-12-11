@@ -4,6 +4,7 @@
 //! clean-up (fillers, dictionary, voice commands) → paste into the focused app.
 
 mod audio;
+mod cohere;
 mod engine;
 mod history;
 mod hotkey;
@@ -63,6 +64,7 @@ struct Tray {
 
 pub struct Core {
     app: AppHandle,
+    models_root: PathBuf,
     settings_path: PathBuf,
     settings: RwLock<Settings>,
     model: Mutex<ModelState>,
@@ -115,6 +117,9 @@ struct AppStatus {
     autostart: bool,
     version: String,
     model_size_mb: u64,
+    /// Whether the optional Cohere model is already on disk, and its download size.
+    cohere_downloaded: bool,
+    cohere_size_mb: u64,
 }
 
 impl Core {
@@ -137,7 +142,9 @@ impl Core {
             triggers: triggers.into_iter().map(|t| TriggerOption { id: t, label: t.label() }).collect(),
             autostart: self.app.autolaunch().is_enabled().unwrap_or(false),
             version: self.app.package_info().version.to_string(),
-            model_size_mb: engine::total_download_bytes() / 1_000_000,
+            model_size_mb: engine::total_download_bytes(self.engine.kind()) / 1_000_000,
+            cohere_downloaded: engine::downloaded(&self.models_root, settings::ModelKind::Cohere),
+            cohere_size_mb: engine::total_download_bytes(settings::ModelKind::Cohere) / 1_000_000,
         }
     }
 
@@ -606,6 +613,11 @@ fn get_status(core: CoreState) -> AppStatus {
 #[tauri::command]
 fn save_settings(core: CoreState, settings: Settings) {
     core.engine.set_words(listen_words(&settings));
+    // A different speech model was picked: drop the old one, then download (first time) and load the new one.
+    if core.engine.set_kind(settings.model) {
+        core.set_model_state(ModelState::NotLoaded);
+        core.inner().prepare_model();
+    }
     *core.settings.write().unwrap() = settings.clone();
     settings.save(&core.settings_path);
     if core.history.lock().unwrap().prune(settings.history_days, now_ms()) {
@@ -975,8 +987,9 @@ pub fn run() {
                 settings_path,
                 settings: RwLock::new(settings.clone()),
                 model: Mutex::new(ModelState::NotLoaded),
+                models_root: data_dir.join("models"),
                 engine: {
-                    let e = Engine::new(data_dir.join("models"));
+                    let e = Engine::new(data_dir.join("models"), settings.model);
                     e.set_words(listen_words(&settings));
                     e
                 },

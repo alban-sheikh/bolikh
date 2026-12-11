@@ -53,6 +53,23 @@ document.querySelectorAll("select[data-num-key]").forEach((sel) =>
   sel.addEventListener("change", () => save({ [sel.dataset.numKey]: Number(sel.value) }))
 );
 $("#trigger").addEventListener("change", (e) => save({ trigger: e.target.value }));
+$("#model-kind").addEventListener("change", (e) => save({ model: e.target.value }).then(refresh));
+
+const MODEL_HELP = {
+  parakeet: "NVIDIA Parakeet v3. Very fast on every computer. English and 24 other European languages. Supports Train.",
+  cohere: "Cohere Transcribe 2 Nano, new in December 2026. May handle accents better. 14 languages: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean and Vietnamese. Train doesn't work with it yet.",
+};
+function renderModelChoice() {
+  const s = status.settings;
+  const sel = $("#model-kind");
+  if (document.activeElement !== sel) sel.value = s.model || "parakeet";
+  let help = MODEL_HELP[s.model || "parakeet"];
+  if ((s.model || "parakeet") === "parakeet" && !status.cohereDownloaded) help += ` Cohere is a one-time ${status.cohereSizeMb} MB download when you pick it.`;
+  $("#model-help").textContent = help;
+  const cohere = s.model === "cohere";
+  $("#t-model-note").hidden = !cohere;
+  document.querySelector('#page-train [data-go="words"]').disabled = cohere;
+}
 $("#linux-paste").addEventListener("change", (e) => save({ linuxPaste: e.target.value }));
 
 // Microphone: "" means the system default. A saved microphone that is unplugged stays in the list,
@@ -273,6 +290,7 @@ function render() {
   $("#about-version").textContent = `Version ${status.version}`;
   renderDictionary();
   renderSkipWords();
+  renderModelChoice();
 
   // Status rows
   const rows = $("#status-rows");
@@ -283,7 +301,7 @@ function render() {
     if (action) right.prepend(action);
     rows.append(el("div", { className: "row" }, el("div", { className: "label" }, el("b", { textContent: title }), el("span", { textContent: sub })), right));
   };
-  addRow("Speech model", "NVIDIA Parakeet TDT 0.6B v3 · runs locally", mk, mt,
+  addRow("Speech model", s.model === "cohere" ? "Cohere Transcribe 2 Nano · runs locally" : "NVIDIA Parakeet TDT 0.6B v3 · runs locally", mk, mt,
     status.model.kind === "failed" ? retryButton() : null);
   const p = status.permissions;
   if (p.os === "macos") addRow("Accessibility", "Needed for the hotkey and to type into apps", p.accessibility ? "good" : "bad", p.accessibility ? "Granted" : "Not granted");

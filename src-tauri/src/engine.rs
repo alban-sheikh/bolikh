@@ -1,5 +1,6 @@
-//! NVIDIA Parakeet TDT 0.6B v3 (int8 ONNX), downloaded once from Hugging Face and run
-//! locally through ONNX Runtime. Works on macOS, Windows and Linux.
+//! The speech models, downloaded once from Hugging Face and run locally through ONNX Runtime
+//! on macOS, Windows and Linux: NVIDIA Parakeet TDT 0.6B v3 (int8, the default) and, if the
+//! user picks it, Cohere Transcribe 2 Nano (int8, see cohere.rs).
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -8,10 +9,15 @@ use std::sync::Mutex;
 use transcribe_rs::onnx::parakeet::{Bias, Encoded, ParakeetModel};
 use transcribe_rs::onnx::Quantization;
 
-pub const MODEL_DIR_NAME: &str = "parakeet-tdt-0.6b-v3-int8";
-const REPO: &str = "istupakov/parakeet-tdt-0.6b-v3-onnx";
-/// Pinned revision so every install gets byte-identical, verified files.
-const REVISION: &str = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce";
+use crate::settings::ModelKind;
+
+/// Where one model comes from. Revisions are pinned so every install gets byte-identical, verified files.
+struct Spec {
+    dir: &'static str,
+    repo: &'static str,
+    revision: &'static str,
+    files: &'static [ModelFile],
+}
 
 struct ModelFile {
     name: &'static str,
@@ -19,15 +25,54 @@ struct ModelFile {
     sha256: &'static str,
 }
 
-const FILES: &[ModelFile] = &[
+const PARAKEET_FILES: &[ModelFile] = &[
     ModelFile { name: "nemo128.onnx", size: 139_764, sha256: "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f" },
     ModelFile { name: "vocab.txt", size: 93_939, sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
     ModelFile { name: "decoder_joint-model.int8.onnx", size: 18_202_004, sha256: "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70" },
     ModelFile { name: "encoder-model.int8.onnx", size: 652_183_999, sha256: "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09" },
 ];
 
-pub fn total_download_bytes() -> u64 {
-    FILES.iter().map(|f| f.size).sum()
+const COHERE_FILES: &[ModelFile] = &[
+    ModelFile { name: "tokenizer.json", size: 1_816_684, sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5" },
+    ModelFile { name: "decoder.int8.onnx", size: 416_093, sha256: "2ba4d9b743175d84fa19548a23033619c98b56ff3147c0640d545d26da031811" },
+    ModelFile { name: "encoder.int8.onnx", size: 2_576_543, sha256: "561163230063736a96bce6e7827e13052ffaf69afc560ac72a5924dcf4710049" },
+    ModelFile { name: "decoder.int8.onnx.data", size: 143_052_800, sha256: "edcf36a57a2e885e1c1b0af3748481a068bc768226ec23b06d9307e14482a866" },
+    ModelFile { name: "encoder.int8.onnx.data", size: 371_791_872, sha256: "3598ea22525ec29c7a4f59b13833fd98c68efb9df9cb84702de1c848307ddece" },
+];
+
+fn spec(kind: ModelKind) -> &'static Spec {
+    static PARAKEET: Spec = Spec {
+        dir: "parakeet-tdt-0.6b-v3-int8",
+        repo: "istupakov/parakeet-tdt-0.6b-v3-onnx",
+        revision: "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+        files: PARAKEET_FILES,
+    };
+    // Community INT8 export of CohereLabs/cohere-transcribe-2.0-nano (Apache 2.0).
+    static COHERE: Spec = Spec {
+        dir: "cohere-transcribe-2.0-nano-int8",
+        repo: "investguy/cohere-transcribe-2.0-nano-int8-onnx",
+        revision: "4f0c2cb4675c62e3d7b23bd0e306baef62fdff20",
+        files: COHERE_FILES,
+    };
+    match kind {
+        ModelKind::Parakeet => &PARAKEET,
+        ModelKind::Cohere => &COHERE,
+    }
+}
+
+pub fn total_download_bytes(kind: ModelKind) -> u64 {
+    spec(kind).files.iter().map(|f| f.size).sum()
+}
+
+/// True when that model's files are on disk with the right sizes.
+pub fn downloaded(root: &std::path::Path, kind: ModelKind) -> bool {
+    let dir = root.join(spec(kind).dir);
+    spec(kind).files.iter().all(|f| std::fs::metadata(dir.join(f.name)).map(|m| m.len() == f.size).unwrap_or(false))
+}
+
+enum Backend {
+    Parakeet(ParakeetModel),
+    Cohere(crate::cohere::CohereModel),
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -45,8 +90,9 @@ pub enum ModelState {
 const MAX_PIECE_SECS: usize = 60;
 
 pub struct Engine {
-    dir: PathBuf,
-    model: Mutex<Option<ParakeetModel>>,
+    root: PathBuf,
+    kind: Mutex<ModelKind>,
+    model: Mutex<Option<Backend>>,
     /// Held while the model is being read from disk, so two callers never load it twice.
     loading: Mutex<()>,
     /// The user's words from Train, and how strongly to listen for them. None = plain decoding.
@@ -80,8 +126,29 @@ impl Words {
 }
 
 impl Engine {
-    pub fn new(models_root: PathBuf) -> Self {
-        Self { dir: models_root.join(MODEL_DIR_NAME), model: Mutex::new(None), loading: Mutex::new(()), words: Mutex::new(None) }
+    pub fn new(models_root: PathBuf, kind: ModelKind) -> Self {
+        Self { root: models_root, kind: Mutex::new(kind), model: Mutex::new(None), loading: Mutex::new(()), words: Mutex::new(None) }
+    }
+
+    pub fn kind(&self) -> ModelKind {
+        *self.kind.lock().unwrap()
+    }
+
+    /// Switches model. The old one is dropped from memory; `prepare` downloads and loads the new one.
+    /// Returns whether anything changed.
+    pub fn set_kind(&self, kind: ModelKind) -> bool {
+        let _one_at_a_time = self.loading.lock().unwrap();
+        let mut k = self.kind.lock().unwrap();
+        if *k == kind {
+            return false;
+        }
+        *k = kind;
+        *self.model.lock().unwrap() = None;
+        true
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.root.join(spec(self.kind()).dir)
     }
 
     pub fn is_ready(&self) -> bool {
@@ -90,7 +157,7 @@ impl Engine {
 
     /// Present on disk with the right sizes (full hashes are checked at download time).
     pub fn is_downloaded(&self) -> bool {
-        FILES.iter().all(|f| std::fs::metadata(self.dir.join(f.name)).map(|m| m.len() == f.size).unwrap_or(false))
+        downloaded(&self.root, self.kind())
     }
 
     /// Downloads (if needed) and loads the model. Blocking; call from a worker thread.
@@ -115,9 +182,13 @@ impl Engine {
         if self.is_ready() {
             return Ok(());
         }
-        let model = ParakeetModel::load(&self.dir, &Quantization::Int8)
-            .map_err(|e| format!("Could not load speech model: {e}"))?;
-        *self.model.lock().unwrap() = Some(model);
+        let backend = match self.kind() {
+            ModelKind::Parakeet => Backend::Parakeet(
+                ParakeetModel::load(&self.dir(), &Quantization::Int8).map_err(|e| format!("Could not load speech model: {e}"))?,
+            ),
+            ModelKind::Cohere => Backend::Cohere(crate::cohere::CohereModel::load(&self.dir())?),
+        };
+        *self.model.lock().unwrap() = Some(backend);
         // Warm-up so the first real dictation is instant.
         let _ = self.transcribe_16k(&vec![0.0; 16_000]);
         Ok(())
@@ -129,8 +200,9 @@ impl Engine {
     }
 
     fn download(&self, progress: &dyn Fn(f32)) -> Result<(), String> {
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let total = total_download_bytes() as f64;
+        let (dir, spec) = (self.dir(), spec(self.kind()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let total = spec.files.iter().map(|f| f.size).sum::<u64>() as f64;
         let mut done_before = 0u64;
         let client = reqwest::blocking::Client::builder()
             .timeout(None)
@@ -138,14 +210,14 @@ impl Engine {
             .build()
             .map_err(|e| e.to_string())?;
 
-        for f in FILES {
-            let dest = self.dir.join(f.name);
+        for f in spec.files {
+            let dest = dir.join(f.name);
             if std::fs::metadata(&dest).map(|m| m.len() == f.size).unwrap_or(false) {
                 done_before += f.size;
                 continue;
             }
-            let url = format!("https://huggingface.co/{REPO}/resolve/{REVISION}/{}", f.name);
-            let part = self.dir.join(format!("{}.part", f.name));
+            let url = format!("https://huggingface.co/{}/resolve/{}/{}", spec.repo, spec.revision, f.name);
+            let part = dir.join(format!("{}.part", f.name));
             let mut resp = client
                 .get(&url)
                 .send()
@@ -190,15 +262,43 @@ impl Engine {
 
     /// Transcribe 16 kHz mono audio of any length, listening for the user's words if there are any.
     pub fn transcribe_16k(&self, audio: &[f32]) -> Result<String, String> {
+        if self.kind() == ModelKind::Cohere {
+            return self.transcribe_cohere(audio);
+        }
         let words = self.words.lock().unwrap().clone();
         let encoded = self.encode_16k(audio)?;
         self.decode(&encoded, words.as_ref())
     }
 
     /// Long audio is cut at pauses into pieces the model can take; each piece is encoded once.
+    fn transcribe_cohere(&self, audio: &[f32]) -> Result<String, String> {
+        let mut guard = self.model.lock().unwrap();
+        let Some(Backend::Cohere(model)) = guard.as_mut() else { return Err("Speech model is not loaded yet.".into()) };
+        let mut text = String::new();
+        for piece in crate::audio::split_long(audio, crate::cohere::MAX_SECS) {
+            let mut samples = piece.to_vec();
+            if samples.len() < 16_000 {
+                samples.resize(16_000, 0.0);
+            }
+            let part = model.transcribe(&samples)?;
+            if !part.is_empty() {
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(&part);
+            }
+        }
+        Ok(text)
+    }
+
+    /// Parakeet only (training and word listening): encodes long audio piece by piece.
     pub fn encode_16k(&self, audio: &[f32]) -> Result<Vec<Encoded>, String> {
         let mut guard = self.model.lock().unwrap();
-        let model = guard.as_mut().ok_or("Speech model is not loaded yet.")?;
+        let model = match guard.as_mut() {
+            Some(Backend::Parakeet(m)) => m,
+            Some(Backend::Cohere(_)) => return Err("Training works with the Parakeet speech model. Switch to it in Settings.".into()),
+            None => return Err("Speech model is not loaded yet.".into()),
+        };
         let mut out = Vec::new();
         for piece in crate::audio::split_long(audio, MAX_PIECE_SECS) {
             let mut samples = piece.to_vec();
@@ -214,7 +314,9 @@ impl Engine {
     /// Turns encoded audio into text, with or without the user's words, and joins the pieces.
     pub fn decode(&self, encoded: &[Encoded], words: Option<&Words>) -> Result<String, String> {
         let mut guard = self.model.lock().unwrap();
-        let model = guard.as_mut().ok_or("Speech model is not loaded yet.")?;
+        let Some(Backend::Parakeet(model)) = guard.as_mut() else {
+            return Err("Training works with the Parakeet speech model. Switch to it in Settings.".into());
+        };
         let mut text = String::new();
         for e in encoded {
             let part = model.decode_encoded(e, words.map(|w| &w.bias)).map_err(|e| format!("Transcription failed: {e}"))?;
@@ -244,7 +346,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_model() {
-        let engine = Engine::new(PathBuf::from(std::env::var("BOLIKH_MODELS").unwrap()));
+        let engine = Engine::new(PathBuf::from(std::env::var("BOLIKH_MODELS").unwrap()), crate::settings::ModelKind::Parakeet);
         engine.prepare(&|_| {}).unwrap();
         let settings = crate::settings::Settings { add_trailing_space: false, ..Default::default() };
         let mut files: Vec<_> = std::fs::read_dir(std::env::var("BOLIKH_WAVS").unwrap())
@@ -285,7 +387,7 @@ mod tests {
     #[test]
     #[ignore]
     fn reloads_after_unload() {
-        let engine = Engine::new(std::env::var("BOLIKH_MODELS").expect("set BOLIKH_MODELS").into());
+        let engine = Engine::new(std::env::var("BOLIKH_MODELS").expect("set BOLIKH_MODELS").into(), crate::settings::ModelKind::Parakeet);
         engine.load().unwrap();
         assert!(engine.is_ready());
         engine.unload();

@@ -165,6 +165,10 @@ Thanks</span></div>
       <section class="page" id="page-general">
         <h1>Settings</h1>
         <p class="sub">Choose how you trigger dictation and what gets typed.</p>
+        <h2>Speech model</h2>
+        <div class="card rows">
+          <div class="row"><div class="label"><b>Model</b><span id="model-help"></span></div><select id="model-kind"><option value="parakeet">Parakeet (default)</option><option value="cohere">Cohere Transcribe 2 Nano</option></select></div>
+        </div>
         <h2>Shortcut</h2>
         <div class="card rows">
           <div class="row"><div class="label"><b>Dictation key</b><span>A modifier key you rarely use on its own.</span></div><select id="trigger"></select></div>
@@ -211,6 +215,7 @@ Thanks</span></div>
         <div class="tstep" data-step="home">
           <h1>Train Bolikh</h1>
           <p class="sub">Optional. Tell Bolikh the names and words you use, then read a few sentences so it learns how you say them. While you dictate, Bolikh listens for these words, so they come out right even when your accent makes them sound different. Everything stays on this computer.</p>
+          <p class="ghint t-gap t-err" id="t-model-note" hidden>Training and word listening work with the Parakeet speech model. You're using Cohere Transcribe 2 Nano; switch in Settings → Speech model to train.</p>
           <div class="card t-hero">
             <div class="t-steps">
               <div><span class="n">1</span><b>Your words</b><span>Names and terms you say often.</span></div>

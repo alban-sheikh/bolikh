@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use transcribe_rs::onnx::parakeet::{ParakeetModel, ParakeetParams};
+use transcribe_rs::onnx::parakeet::{Bias, Encoded, ParakeetModel};
 use transcribe_rs::onnx::Quantization;
 
 pub const MODEL_DIR_NAME: &str = "parakeet-tdt-0.6b-v3-int8";
@@ -49,11 +49,39 @@ pub struct Engine {
     model: Mutex<Option<ParakeetModel>>,
     /// Held while the model is being read from disk, so two callers never load it twice.
     loading: Mutex<()>,
+    /// The user's words from Train, and how strongly to listen for them. None = plain decoding.
+    words: Mutex<Option<Words>>,
+}
+
+/// Words the decoder leans towards, with the spelling to write them in.
+#[derive(Clone)]
+pub struct Words {
+    bias: Bias,
+    spellings: Vec<String>,
+}
+
+impl Words {
+    pub fn new(words: &[String], strength: f32) -> Option<Self> {
+        let spellings: Vec<String> = words.iter().map(|w| w.trim().to_string()).filter(|w| w.chars().count() >= 2).collect();
+        let bias = Bias::new(&spellings, strength);
+        (!bias.is_empty()).then_some(Self { bias, spellings })
+    }
+
+    /// Writes each word the way the user spelled it ("sankalp" → "Sankalp").
+    fn respell(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for w in &self.spellings {
+            if let Ok(re) = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(w).replace(r"\ ", r"\s+"))) {
+                out = re.replace_all(&out, regex::NoExpand(w)).into_owned();
+            }
+        }
+        out
+    }
 }
 
 impl Engine {
     pub fn new(models_root: PathBuf) -> Self {
-        Self { dir: models_root.join(MODEL_DIR_NAME), model: Mutex::new(None), loading: Mutex::new(()) }
+        Self { dir: models_root.join(MODEL_DIR_NAME), model: Mutex::new(None), loading: Mutex::new(()), words: Mutex::new(None) }
     }
 
     pub fn is_ready(&self) -> bool {
@@ -155,34 +183,53 @@ impl Engine {
         Ok(())
     }
 
-    /// Transcribe 16 kHz mono audio of any length. Long audio is cut at pauses into pieces the
-    /// model can take, and the pieces' text is joined.
+    /// Sets the words to listen for (from Settings). None decodes exactly as before.
+    pub fn set_words(&self, words: Option<Words>) {
+        *self.words.lock().unwrap() = words;
+    }
+
+    /// Transcribe 16 kHz mono audio of any length, listening for the user's words if there are any.
     pub fn transcribe_16k(&self, audio: &[f32]) -> Result<String, String> {
-        let mut text = String::new();
+        let words = self.words.lock().unwrap().clone();
+        let encoded = self.encode_16k(audio)?;
+        self.decode(&encoded, words.as_ref())
+    }
+
+    /// Long audio is cut at pauses into pieces the model can take; each piece is encoded once.
+    pub fn encode_16k(&self, audio: &[f32]) -> Result<Vec<Encoded>, String> {
+        let mut guard = self.model.lock().unwrap();
+        let model = guard.as_mut().ok_or("Speech model is not loaded yet.")?;
+        let mut out = Vec::new();
         for piece in crate::audio::split_long(audio, MAX_PIECE_SECS) {
-            let part = self.transcribe_piece(piece)?;
+            let mut samples = piece.to_vec();
+            // Very short clips decode more reliably with a little trailing silence.
+            if samples.len() < 16_000 {
+                samples.resize(16_000, 0.0);
+            }
+            out.push(model.encode_audio(&samples).map_err(|e| format!("Transcription failed: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    /// Turns encoded audio into text, with or without the user's words, and joins the pieces.
+    pub fn decode(&self, encoded: &[Encoded], words: Option<&Words>) -> Result<String, String> {
+        let mut guard = self.model.lock().unwrap();
+        let model = guard.as_mut().ok_or("Speech model is not loaded yet.")?;
+        let mut text = String::new();
+        for e in encoded {
+            let part = model.decode_encoded(e, words.map(|w| &w.bias)).map_err(|e| format!("Transcription failed: {e}"))?;
+            let part = part.trim();
             if !part.is_empty() {
                 if !text.is_empty() {
                     text.push(' ');
                 }
-                text.push_str(&part);
+                text.push_str(part);
             }
         }
-        Ok(text)
-    }
-
-    fn transcribe_piece(&self, audio: &[f32]) -> Result<String, String> {
-        let mut guard = self.model.lock().unwrap();
-        let model = guard.as_mut().ok_or("Speech model is not loaded yet.")?;
-        let mut samples = audio.to_vec();
-        // Very short clips decode more reliably with a little trailing silence.
-        if samples.len() < 16_000 {
-            samples.resize(16_000, 0.0);
-        }
-        model
-            .transcribe_with(&samples, &ParakeetParams::default())
-            .map(|r| r.text.trim().to_string())
-            .map_err(|e| format!("Transcription failed: {e}"))
+        Ok(match words {
+            Some(w) => w.respell(&text),
+            None => text,
+        })
     }
 }
 
@@ -215,6 +262,15 @@ mod tests {
             let speech = crate::audio::trim_silence(&samples);
             println!("  {:.1} s, {:.1} s after trimming", samples.len() as f32 / 16_000.0, speech.len() as f32 / 16_000.0);
             let raw = engine.transcribe_16k(speech).unwrap();
+            // BOLIKH_WORDS="Sankalp,Bolikh": also decode while listening for those words.
+            if let Ok(list) = std::env::var("BOLIKH_WORDS") {
+                let words: Vec<String> = list.split(',').map(|w| w.to_string()).collect();
+                let enc = engine.encode_16k(speech).unwrap();
+                for strength in [0.5_f32, 1.0, 1.5, 2.0] {
+                    let w = Words::new(&words, strength);
+                    println!("  words@{strength}: {}", engine.decode(&enc, w.as_ref()).unwrap());
+                }
+            }
             println!("{}\n  model: {raw}\n  typed: {}", path.display(), crate::text::process(&raw, &settings));
             // A .txt beside the .wav holds the sentence as meant: show what training would suggest.
             if let Ok(meant) = std::fs::read_to_string(path.with_extension("txt")) {

@@ -40,3 +40,7 @@ codegen-units = 1
 lto = "thin"
 opt-level = 3
 strip = true
+
+# Patched for word biasing ("Train Bolikh"); see vendor/transcribe-rs/Cargo.toml.
+[patch.crates-io]
+transcribe-rs = { path = "vendor/transcribe-rs" }

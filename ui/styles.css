@@ -299,3 +299,11 @@ code, .code { font-family: var(--mono); font-size: 12.5px; background: var(--pan
 .t-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .t-toast.show { opacity: 1; }
 #page-train [hidden] { display: none !important; }
+.t-score { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.t-score .card { padding: 14px 18px; display: flex; flex-direction: column; }
+.t-score b { font-size: 22px; }
+.t-ex { padding: 12px 16px; display: flex; flex-direction: column; gap: 3px; }
+.t-ex + .t-ex { border-top: 1px solid var(--border); }
+.t-ex .was { color: var(--text-3); font-size: 13px; }
+.t-ex .now { font-weight: 500; }
+.t-ex ins { text-decoration: none; color: var(--good); font-weight: 600; }

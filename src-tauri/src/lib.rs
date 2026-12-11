@@ -12,6 +12,8 @@ mod permissions;
 mod settings;
 mod text;
 mod train;
+#[cfg(test)]
+mod words_tests;
 
 use engine::{Engine, ModelState};
 use serde::Serialize;
@@ -82,6 +84,8 @@ pub struct Core {
     asleep: std::sync::atomic::AtomicBool,
     /// True while the Train page is recording a sentence; the dictation key is ignored meanwhile.
     training: std::sync::atomic::AtomicBool,
+    /// Sentences read in the current training session, encoded once. Memory only, never saved.
+    train_clips: Mutex<Vec<(String, Vec<transcribe_rs::onnx::parakeet::Encoded>)>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -601,6 +605,7 @@ fn get_status(core: CoreState) -> AppStatus {
 
 #[tauri::command]
 fn save_settings(core: CoreState, settings: Settings) {
+    core.engine.set_words(engine::Words::new(&settings.words, settings.word_strength));
     *core.settings.write().unwrap() = settings.clone();
     settings.save(&core.settings_path);
     if core.history.lock().unwrap().prune(settings.history_days, now_ms()) {
@@ -786,10 +791,10 @@ async fn train_start(core: tauri::State<'_, Arc<Core>>) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Stops the training recording and returns what the model heard, without any clean-up
-/// beyond dropping "um" and "uh", so the comparison sees the model's own words.
+/// Stops the training recording and returns what the model heard with plain decoding, so the
+/// user sees how Bolikh hears them before training. The sentence is kept in memory for tuning.
 #[tauri::command]
-async fn train_stop(core: tauri::State<'_, Arc<Core>>) -> Result<String, String> {
+async fn train_stop(core: tauri::State<'_, Arc<Core>>, meant: String) -> Result<String, String> {
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if !core.training.swap(false, Ordering::SeqCst) {
@@ -805,8 +810,40 @@ async fn train_stop(core: tauri::State<'_, Arc<Core>>) -> Result<String, String>
         let audio16k = audio::resample_to_16k(&samples, rate);
         core.wake_model();
         *core.last_used.lock().unwrap() = Instant::now();
-        let raw = core.engine.transcribe_16k(audio::trim_silence(&audio16k))?;
-        Ok(text::remove_fillers(&raw).trim().to_string())
+        let encoded = core.engine.encode_16k(audio::trim_silence(&audio16k))?;
+        let heard = core.engine.decode(&encoded, None)?;
+        let mut clips = core.train_clips.lock().unwrap();
+        clips.retain(|(m, _)| m != &meant);
+        clips.push((meant, encoded));
+        Ok(text::remove_fillers(&heard).trim().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Forgets the sentences of an earlier training session.
+#[tauri::command]
+fn train_reset(core: CoreState) {
+    core.train_clips.lock().unwrap().clear();
+}
+
+/// Tries several strengths on the sentences just read and picks the one that gets the user's
+/// words right most often without changing the sentences that don't contain them.
+#[tauri::command]
+async fn train_tune(core: tauri::State<'_, Arc<Core>>, words: Vec<String>) -> Result<train::Tuning, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let clips = core.train_clips.lock().unwrap();
+        let mut runs = Vec::new();
+        for (meant, encoded) in clips.iter() {
+            let before = core.engine.decode(encoded, None)?;
+            let mut after = Vec::new();
+            for &s in train::STRENGTHS {
+                after.push(core.engine.decode(encoded, engine::Words::new(&words, s).as_ref())?);
+            }
+            runs.push(train::Run { meant: meant.clone(), before, after });
+        }
+        Ok(train::tune(&runs, &words))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -823,6 +860,12 @@ fn train_cancel(core: CoreState) {
 #[tauri::command]
 fn train_check(meant: String, heard: String) -> train::Check {
     train::check(&meant, &heard)
+}
+
+/// Everyday words make poor words to listen for.
+#[tauri::command]
+fn train_is_everyday(word: String) -> bool {
+    train::is_everyday(&word)
 }
 
 /// A dictation corrected in History.
@@ -877,6 +920,9 @@ pub fn run() {
             train_stop,
             train_cancel,
             train_check,
+            train_reset,
+            train_is_everyday,
+            train_tune,
             update_history
         ])
         .setup(|app| {
@@ -914,7 +960,11 @@ pub fn run() {
                 settings_path,
                 settings: RwLock::new(settings.clone()),
                 model: Mutex::new(ModelState::NotLoaded),
-                engine: Engine::new(data_dir.join("models")),
+                engine: {
+                    let e = Engine::new(data_dir.join("models"));
+                    e.set_words(engine::Words::new(&settings.words, settings.word_strength));
+                    e
+                },
                 recorder,
                 session: Mutex::new(Session::default()),
                 history: Mutex::new(history::History::load(data_dir.join("history.json"))),
@@ -927,6 +977,7 @@ pub fn run() {
                 last_used: Mutex::new(Instant::now()),
                 asleep: std::sync::atomic::AtomicBool::new(false),
                 training: std::sync::atomic::AtomicBool::new(false),
+                train_clips: Mutex::new(Vec::new()),
             });
             app.manage(core.clone());
             core.clone().watch_for_idle();

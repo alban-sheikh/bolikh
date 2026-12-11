@@ -105,8 +105,10 @@ pub struct Settings {
     pub remove_words: Vec<String>,
     /// History shows a Fix button, and corrections there can become Dictionary entries.
     pub learn_from_corrections: bool,
-    /// Dictionary entries (their "from" side) that Train or a correction added.
-    pub learned: Vec<String>,
+    /// Names and terms the decoder listens for (Train). Empty = plain decoding, as before.
+    pub words: Vec<String>,
+    /// How strongly to lean towards those words, tuned by Train to the user's voice.
+    pub word_strength: f32,
     /// When training was last completed, Unix time in milliseconds. 0 = never.
     pub trained_at: i64,
     pub onboarded: bool,
@@ -136,7 +138,8 @@ impl Default for Settings {
             replacements: Vec::new(),
             remove_words: Vec::new(),
             learn_from_corrections: false,
-            learned: Vec::new(),
+            words: Vec::new(),
+            word_strength: 1.0,
             trained_at: 0,
             onboarded: false,
         }

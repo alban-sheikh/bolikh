@@ -12,3 +12,4 @@ src-tauri/vcruntime/
 .env*
 website/downloads/
 website/api/_release.json
+src-tauri/vendor/*/target/

@@ -605,7 +605,7 @@ fn get_status(core: CoreState) -> AppStatus {
 
 #[tauri::command]
 fn save_settings(core: CoreState, settings: Settings) {
-    core.engine.set_words(engine::Words::new(&settings.words, settings.word_strength));
+    core.engine.set_words(listen_words(&settings));
     *core.settings.write().unwrap() = settings.clone();
     settings.save(&core.settings_path);
     if core.history.lock().unwrap().prune(settings.history_days, now_ms()) {
@@ -862,6 +862,21 @@ fn train_check(meant: String, heard: String) -> train::Check {
     train::check(&meant, &heard)
 }
 
+/// What the decoder listens for: the user's words and, once there are some, the spoken
+/// commands that start with the app's name. Fast speech often loses a word of those
+/// ("Bolikh scratch that" heard as "boli that"); plain "scratch that" is left out so an
+/// ordinary sentence can never be pushed into deleting text.
+fn listen_words(s: &Settings) -> Option<engine::Words> {
+    if s.words.is_empty() {
+        return None;
+    }
+    let mut words = s.words.clone();
+    if s.voice_commands {
+        words.extend(["Bolikh scratch that", "Bolikh delete that", "Bolikh new line", "Bolikh new paragraph"].map(String::from));
+    }
+    engine::Words::new(&words, s.word_strength)
+}
+
 /// Everyday words make poor words to listen for.
 #[tauri::command]
 fn train_is_everyday(word: String) -> bool {
@@ -962,7 +977,7 @@ pub fn run() {
                 model: Mutex::new(ModelState::NotLoaded),
                 engine: {
                     let e = Engine::new(data_dir.join("models"));
-                    e.set_words(engine::Words::new(&settings.words, settings.word_strength));
+                    e.set_words(listen_words(&settings));
                     e
                 },
                 recorder,

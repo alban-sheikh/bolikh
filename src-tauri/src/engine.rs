@@ -216,6 +216,11 @@ mod tests {
             println!("  {:.1} s, {:.1} s after trimming", samples.len() as f32 / 16_000.0, speech.len() as f32 / 16_000.0);
             let raw = engine.transcribe_16k(speech).unwrap();
             println!("{}\n  model: {raw}\n  typed: {}", path.display(), crate::text::process(&raw, &settings));
+            // A .txt beside the .wav holds the sentence as meant: show what training would suggest.
+            if let Ok(meant) = std::fs::read_to_string(path.with_extension("txt")) {
+                let c = crate::train::check(meant.trim(), crate::text::remove_fillers(&raw).trim());
+                println!("  train: perfect={} fixes={:?}", c.perfect, c.fixes);
+            }
         }
     }
 

@@ -34,6 +34,8 @@ function showPage(name) {
   document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("active", b.dataset.page === name));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (name === "history") loadHistory();
+  if (name !== "train" && typeof tState !== "undefined" && tState.recording) tStopRecording(true);
+  if (name === "train") renderLearned();
 }
 
 $("#open-guide").addEventListener("click", (e) => { e.preventDefault(); showPage("guide"); });
@@ -184,13 +186,16 @@ function renderHistory() {
   for (const h of shown) {
     const copy = el("button", { className: "icon-btn", title: "Copy" }, icon("i-copy"));
     copy.onclick = () => invoke("copy_text", { text: h.text });
-    list.append(
-      el("div", { className: "item" },
-        el("div", { className: "grow" },
-          el("div", { className: "txt selectable", textContent: h.text }),
-          el("div", { className: "meta", textContent: `${timeAgo(h.ts)} · ${h.duration.toFixed(1)}s` })),
-        copy)
-    );
+    const txt = el("div", { className: "txt selectable", textContent: h.text });
+    const grow = el("div", { className: "grow" }, txt, el("div", { className: "meta", textContent: `${timeAgo(h.ts)} · ${h.duration.toFixed(1)}s` }));
+    const tools = el("div", { className: "tools-r" });
+    if (status && status.settings.learnFromCorrections) {
+      const fix = el("button", { className: "btn small", type: "button", textContent: "Fix", title: "Correct this dictation" });
+      fix.onclick = () => editHistory(h, txt, grow, fix);
+      tools.append(fix);
+    }
+    tools.append(copy);
+    list.append(el("div", { className: "item" }, grow, tools));
   }
 }
 $("#hist-clear").addEventListener("click", async () => {
@@ -440,3 +445,291 @@ listen("history", () => loadHistory());
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 2000);
 
 refresh().then(loadHistory);
+
+// ---------- Train (optional) ----------
+// Sentences to read. {w} is filled with one of the user's own words.
+const T_PLAIN = [
+  "Can we move the meeting to next week?",
+  "The invoice for March is still waiting for approval.",
+  "I will call you back as soon as I am free.",
+  "Thanks for your help with the launch yesterday.",
+  "Please keep the budget under the agreed amount.",
+  "The weather has been very hot this month.",
+  "Let me know if you need anything else from me.",
+  "We should test the new design on a small phone.",
+  "Could you share the slides before the presentation?",
+  "The train was late, so I missed the first session.",
+  "I prefer tea in the morning and coffee after lunch.",
+  "Our customers want a simpler way to pay online.",
+  "The report looks good, but the summary is too long.",
+  "Remember to back up your files every Friday.",
+  "She asked whether the office opens early on Monday.",
+];
+const T_WORD = [
+  "Please send the report to {w} before Thursday.",
+  "I spoke with {w} about the plan this morning.",
+  "The next update for {w} is almost ready.",
+  "Can you add {w} to the list for tomorrow?",
+  "Everyone agreed that {w} was the right choice.",
+  "We are meeting near {w} after work.",
+];
+const T_COUNT = 10;
+const tState = { words: [], sentences: [], results: [], n: 0, recording: false, timer: null, started: 0 };
+const tEsc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function tToast(text) {
+  let t = $(".t-toast");
+  if (!t) document.body.append((t = el("div", { className: "t-toast" })));
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 2400);
+}
+
+function tStep(name) {
+  if (tState.recording) tStopRecording(true);
+  document.querySelectorAll("#page-train .tstep").forEach((s) => (s.hidden = s.dataset.step !== name));
+  if (name === "words") { renderTrainWords(); $("#t-word").focus(); }
+  if (name === "read") tBegin();
+  if (name === "done") tResults();
+  if (name === "home") renderLearned();
+}
+document.querySelectorAll("#page-train [data-go]").forEach((b) => b.addEventListener("click", () => tStep(b.dataset.go)));
+
+// What training and corrections added: Dictionary entries whose "from" is listed in `learned`.
+function renderLearned() {
+  if (!status) return;
+  const s = status.settings;
+  const learned = (s.learned || []).map((f) => f.toLowerCase());
+  const items = s.replacements.filter((r) => learned.includes(r.from.toLowerCase()));
+  const list = $("#learned");
+  list.replaceChildren();
+  if (!items.length) list.append(el("div", { className: "empty", textContent: "Nothing yet. Train once, or switch on learning from corrections." }));
+  for (const r of items) {
+    const del = el("button", { className: "icon-btn", title: "Forget" }, icon("i-trash"));
+    del.onclick = () => save({
+      replacements: s.replacements.filter((x) => x !== r),
+      learned: (s.learned || []).filter((f) => f.toLowerCase() !== r.from.toLowerCase()),
+    }).then(() => { renderLearned(); renderDictionary(); });
+    list.append(el("div", { className: "item" },
+      el("div", { className: "grow" }, el("span", { textContent: r.from }), el("span", { className: "arrow", textContent: "  →  " }), el("b", { textContent: r.to })),
+      del));
+  }
+  $("#t-last").textContent = s.trainedAt ? `Last trained ${new Date(s.trainedAt).toLocaleDateString()} · train again any time` : "Not trained yet";
+}
+
+// Step 1: the user's words.
+function renderTrainWords() {
+  const list = $("#t-words");
+  list.replaceChildren(...tState.words.map((w, i) => {
+    const del = el("button", { className: "chip-x", title: "Remove", type: "button", textContent: "×" });
+    del.onclick = () => { tState.words.splice(i, 1); renderTrainWords(); };
+    return el("span", { className: "word-chip" }, el("span", { textContent: w }), del);
+  }));
+  if (!tState.words.length) list.append(el("span", { className: "chips-empty", textContent: "No words added." }));
+  $("#t-skip").hidden = tState.words.length > 0;
+}
+function addTrainWord() {
+  const input = $("#t-word");
+  const w = input.value.trim().replace(/\s+/g, " ");
+  if (w && !tState.words.some((x) => x.toLowerCase() === w.toLowerCase())) tState.words.push(w);
+  input.value = "";
+  input.focus();
+  renderTrainWords();
+}
+$("#t-word-add").addEventListener("click", addTrainWord);
+$("#t-word").addEventListener("keydown", (e) => { if (e.key === "Enter") addTrainWord(); });
+
+// Step 2: reading. Each word goes into two sentences (so a mistake that repeats can be trusted).
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function tBegin() {
+  const templates = shuffle([...T_WORD]);
+  const withWords = [];
+  tState.words.slice(0, 5).forEach((w, i) => {
+    withWords.push(templates[(2 * i) % templates.length].replace("{w}", w));
+    withWords.push(templates[(2 * i + 1) % templates.length].replace("{w}", w));
+  });
+  const plain = shuffle([...T_PLAIN]).slice(0, Math.max(0, T_COUNT - withWords.length));
+  tState.sentences = shuffle([...withWords, ...plain]);
+  tState.results = [];
+  tState.n = 0;
+  $("#t-total").textContent = tState.sentences.length;
+  tShow();
+}
+function tSentenceHtml(s) {
+  let html = tEsc(s);
+  for (const w of tState.words) html = html.split(tEsc(w)).join(`<b>${tEsc(w)}</b>`);
+  return html;
+}
+function tShow() {
+  const n = tState.n;
+  $("#t-n").textContent = n + 1;
+  $("#t-bar").style.width = (n / tState.sentences.length) * 100 + "%";
+  $("#t-text").innerHTML = tSentenceHtml(tState.sentences[n]);
+  $("#t-heard").hidden = true;
+  $("#t-again").hidden = true;
+  $("#t-next").disabled = true;
+  $("#t-next").textContent = n === tState.sentences.length - 1 ? "See results" : "Next sentence";
+  $("#t-mic").disabled = false;
+  $("#t-hint").textContent = "Click the microphone, read the whole sentence, then click it again.";
+}
+async function tStartRecording() {
+  try {
+    await invoke("train_start");
+  } catch (e) {
+    $("#t-hint").replaceChildren(el("span", { className: "t-err", textContent: String(e) }));
+    return;
+  }
+  tState.recording = true;
+  tState.started = Date.now();
+  $("#t-mic").classList.add("on");
+  $("#t-heard").hidden = true;
+  const tick = () => {
+    const s = Math.floor((Date.now() - tState.started) / 1000);
+    $("#t-hint").textContent = `Listening… 0:${String(s).padStart(2, "0")} · click the microphone when you finish`;
+    if (s >= 30) tStopRecording(false);
+  };
+  tick();
+  tState.timer = setInterval(tick, 250);
+}
+async function tStopRecording(discard) {
+  clearInterval(tState.timer);
+  tState.recording = false;
+  $("#t-mic").classList.remove("on");
+  if (discard) { invoke("train_cancel"); return; }
+  $("#t-mic").disabled = true;
+  $("#t-hint").textContent = "Writing down what you said…";
+  let heard;
+  try {
+    heard = await invoke("train_stop");
+  } catch (e) {
+    $("#t-mic").disabled = false;
+    $("#t-hint").replaceChildren(el("span", { className: "t-err", textContent: String(e) }));
+    return;
+  }
+  const meant = tState.sentences[tState.n];
+  const check = await invoke("train_check", { meant, heard });
+  tState.results[tState.n] = { meant, heard, check };
+  const out = $("#t-out");
+  out.replaceChildren();
+  if (!heard) out.append(el("span", { className: "t-muted", textContent: "Nothing was heard." }));
+  check.heard.forEach((w, i) => {
+    if (i) out.append(" ");
+    out.append(w.ok ? w.word : el("s", { textContent: w.word }));
+  });
+  if (check.perfect) out.append(" ", el("ins", { textContent: "✓ Perfect" }));
+  $("#t-heard").hidden = false;
+  $("#t-again").hidden = false;
+  $("#t-next").disabled = false;
+  $("#t-mic").disabled = false;
+  $("#t-hint").textContent = check.perfect ? "Got it exactly." : "Some words came out differently. Read again if you stumbled, or go on.";
+}
+$("#t-mic").addEventListener("click", () => (tState.recording ? tStopRecording(false) : tStartRecording()));
+$("#t-again").addEventListener("click", () => { tState.results[tState.n] = undefined; tShow(); });
+$("#t-next").addEventListener("click", () => {
+  if (++tState.n >= tState.sentences.length) tStep("done");
+  else tShow();
+});
+
+// Step 3: fixes worth keeping. A fix counts when the same mistake came back, or when it is one of the user's words.
+function tSuggestions() {
+  const byFrom = new Map();
+  for (const r of tState.results.filter(Boolean)) {
+    for (const f of r.check.fixes) {
+      const key = f.from.toLowerCase() + "→" + f.to.toLowerCase();
+      const cur = byFrom.get(key) || { ...f, count: 0 };
+      cur.count++;
+      byFrom.set(key, cur);
+    }
+  }
+  const words = tState.words.map((w) => w.toLowerCase());
+  const existing = status.settings.replacements.map((r) => r.from.toLowerCase());
+  const best = new Map();
+  for (const f of byFrom.values()) {
+    const mine = words.some((w) => f.to.toLowerCase().includes(w));
+    if (f.count < 2 && !mine) continue;
+    if (existing.includes(f.from.toLowerCase())) continue;
+    const prev = best.get(f.from.toLowerCase());
+    if (!prev || f.count > prev.count) best.set(f.from.toLowerCase(), f);
+  }
+  return [...best.values()];
+}
+function tResults() {
+  const done = tState.results.filter(Boolean);
+  const perfect = done.filter((r) => r.check.perfect).length;
+  const fixes = tSuggestions();
+  $("#t-done-title").textContent = fixes.length ? `Bolikh found ${fixes.length} fix${fixes.length > 1 ? "es" : ""} for you` : "No fixes needed";
+  $("#t-done-sub").textContent = `${perfect} of ${done.length} sentences came out perfectly. ` + (fixes.length
+    ? "These words came out wrong in a way a Dictionary entry can fix. Untick any you don't want."
+    : "Other small differences were everyday words, which a fixed rule would get wrong elsewhere. Add your names and terms in step 1 to train on them.");
+  const list = $("#t-fixes");
+  list.hidden = !fixes.length;
+  list.replaceChildren(...fixes.map((f) => {
+    const box = el("input", { type: "checkbox", checked: true });
+    box._fix = f;
+    box.onchange = tCount;
+    const why = f.count > 1 ? `Heard this way ${f.count} times` : "Heard this way, and it's one of your words";
+    return el("label", { className: "fix" }, box, el("div", { className: "pair" },
+      el("span", { className: "from", textContent: f.from }), el("span", { className: "t-muted", textContent: "→" }),
+      el("span", { className: "to", textContent: f.to }), el("span", { className: "why", textContent: why })));
+  }));
+  tCount();
+}
+function tCount() {
+  const k = document.querySelectorAll("#t-fixes input:checked").length;
+  $("#t-save").textContent = k ? `Save ${k} fix${k > 1 ? "es" : ""}` : "Finish";
+}
+$("#t-save").addEventListener("click", async () => {
+  const keep = [...document.querySelectorAll("#t-fixes input:checked")].map((b) => b._fix);
+  await learn(keep, { trainedAt: Date.now() });
+  tToast(keep.length ? `${keep.length} fix${keep.length > 1 ? "es" : ""} added to Dictionary` : "Training finished");
+  tStep("home");
+});
+
+// Adds fixes to the Dictionary and remembers them as learned.
+async function learn(fixes, extra = {}) {
+  const s = status.settings;
+  const froms = fixes.map((f) => f.from.toLowerCase());
+  await save({
+    replacements: [...s.replacements.filter((r) => !froms.includes(r.from.toLowerCase())), ...fixes.map((f) => ({ from: f.from, to: f.to }))],
+    learned: [...(s.learned || []).filter((f) => !froms.includes(f.toLowerCase())), ...fixes.map((f) => f.from)],
+    ...extra,
+  });
+  renderDictionary();
+  renderLearned();
+}
+
+// Correcting a dictation in History (only when "Learn from my corrections" is on).
+function editHistory(h, txt, grow, btn) {
+  if (txt.isContentEditable) return finish();
+  try { txt.contentEditable = "plaintext-only"; } catch { txt.contentEditable = "true"; }
+  txt.focus();
+  btn.textContent = "Done";
+  txt.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(); }
+    if (e.key === "Escape") { txt.textContent = h.text; finish(); }
+  };
+  async function finish() {
+    txt.contentEditable = "false";
+    btn.textContent = "Fix";
+    const before = h.text;
+    const after = txt.textContent.trim();
+    if (!after || after === before) { txt.textContent = before; return; }
+    const check = await invoke("train_check", { meant: after, heard: before });
+    const known = status.settings.replacements.map((r) => r.from.toLowerCase());
+    const asks = check.fixes.filter((f) => !known.includes(f.from.toLowerCase())).slice(0, 3).map((f) => {
+      const yes = el("button", { className: "btn primary small", type: "button", textContent: "Always" });
+      const no = el("button", { className: "btn ghost small", type: "button", textContent: "Just this once" });
+      const ask = el("div", { className: "ask" },
+        el("span", {}, "Always write ", el("b", { textContent: f.to }), " when Bolikh hears ", el("b", { textContent: f.from }), "?"),
+        el("span", { className: "sp" }), no, yes);
+      yes.onclick = async () => { ask.remove(); await learn([f]); tToast(`Learned: ${f.from} → ${f.to}`); };
+      no.onclick = () => ask.remove();
+      return ask;
+    });
+    h.text = after;
+    // Saved without a reload, so the questions below stay on screen.
+    await invoke("update_history", { ts: h.ts, text: after }).catch(() => {});
+    grow.append(...asks);
+  }
+}

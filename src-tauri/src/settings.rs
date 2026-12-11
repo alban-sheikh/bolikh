@@ -103,6 +103,12 @@ pub struct Settings {
     pub replacements: Vec<Replacement>,
     /// Words and phrases the user never wants typed (their own filler words).
     pub remove_words: Vec<String>,
+    /// History shows a Fix button, and corrections there can become Dictionary entries.
+    pub learn_from_corrections: bool,
+    /// Dictionary entries (their "from" side) that Train or a correction added.
+    pub learned: Vec<String>,
+    /// When training was last completed, Unix time in milliseconds. 0 = never.
+    pub trained_at: i64,
     pub onboarded: bool,
 }
 
@@ -129,6 +135,9 @@ impl Default for Settings {
             idle_unload_minutes: 0,
             replacements: Vec::new(),
             remove_words: Vec::new(),
+            learn_from_corrections: false,
+            learned: Vec::new(),
+            trained_at: 0,
             onboarded: false,
         }
     }

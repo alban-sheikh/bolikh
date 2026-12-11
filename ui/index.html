@@ -19,6 +19,7 @@
     <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5A6.5 6.5 0 0 1 4 15.5V12a1.5 1.5 0 0 1 3 0v1"/></symbol>
     <symbol id="i-return" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></symbol>
     <symbol id="i-guide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h10a4 4 0 0 1 4 4v10H9a4 4 0 0 1-4-4V5Z"/><path d="M9 10h6M9 14h4"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   </svg>
 
@@ -29,6 +30,7 @@
         <button data-page="home" class="active"><svg><use href="#i-home"/></svg><span>Home</span></button>
         <button data-page="guide"><svg><use href="#i-guide"/></svg><span>Guide</span></button>
         <button data-page="general"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
+        <button data-page="train"><svg><use href="#i-wave"/></svg><span>Train</span></button>
         <button data-page="dictionary"><svg><use href="#i-book"/></svg><span>Dictionary</span></button>
         <button data-page="history"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <button data-page="about"><svg><use href="#i-info"/></svg><span>About</span></button>
@@ -202,6 +204,65 @@ Thanks</span></div>
         </div>
         <h2>Status</h2>
         <div class="card rows" id="status-rows"></div>
+      </section>
+
+      <!-- Train (optional) -->
+      <section class="page" id="page-train">
+        <div class="tstep" data-step="home">
+          <h1>Train Bolikh</h1>
+          <p class="sub">Optional. Bolikh works for everyone as it is. Training teaches it the words it gets wrong for your voice, your accent and the names you use. Everything stays on this computer.</p>
+          <div class="card t-hero">
+            <div class="t-steps">
+              <div><span class="n">1</span><b>Your words</b><span>Names and terms you say often.</span></div>
+              <div><span class="n">2</span><b>Read 10 sentences</b><span>About 3 minutes, out loud.</span></div>
+              <div><span class="n">3</span><b>Check the fixes</b><span>Keep the ones you want.</span></div>
+            </div>
+            <div class="t-cta"><button class="btn primary" type="button" data-go="words">Start training</button><span class="t-muted" id="t-last">Not trained yet</span></div>
+          </div>
+          <h2>Keep learning</h2>
+          <div class="card rows">
+            <div class="row"><div class="label"><b>Learn from my corrections</b><span>Adds a Fix button in History. When you correct a word, Bolikh asks whether to always write it that way.</span></div><label class="switch"><input type="checkbox" data-key="learnFromCorrections"><i></i></label></div>
+          </div>
+          <h2>What Bolikh has learned</h2>
+          <div class="card list" id="learned"></div>
+          <p class="ghint t-gap">These are ordinary Dictionary entries. Remove one here or in Dictionary and Bolikh forgets it.</p>
+        </div>
+
+        <div class="tstep" data-step="words" hidden>
+          <div class="t-top"><button class="btn ghost small" type="button" data-go="home">← Back</button><span class="t-muted">Step 1 of 3</span></div>
+          <h1>Your words</h1>
+          <p class="sub">Add names, places and terms you use often. Bolikh puts them into the sentences you read, so it can learn how you say them. You can skip this.</p>
+          <div class="card add-row one">
+            <input type="text" id="t-word" placeholder="A name or word, e.g. Khargone" autocomplete="off" spellcheck="false" />
+            <button class="btn primary small" id="t-word-add" type="button">Add</button>
+          </div>
+          <div class="chips-list" id="t-words"></div>
+          <div class="t-foot"><button class="btn ghost" type="button" data-go="read" id="t-skip">Skip</button><button class="btn primary" type="button" data-go="read">Continue</button></div>
+        </div>
+
+        <div class="tstep" data-step="read" hidden>
+          <div class="t-top"><button class="btn ghost small" type="button" data-go="home">Stop training</button><span class="t-muted">Step 2 of 3 · Sentence <b id="t-n">1</b> of <span id="t-total">10</span></span></div>
+          <div class="progress t-prog"><i id="t-bar"></i></div>
+          <p class="t-label">Read this out loud, the way you normally talk</p>
+          <div class="card t-sentence" id="t-text"></div>
+          <div class="t-rec">
+            <button class="t-mic" id="t-mic" type="button" title="Record"><svg><use href="#i-mic"/></svg></button>
+            <span id="t-hint"></span>
+          </div>
+          <div class="card t-heard" id="t-heard" hidden>
+            <span class="t-label">Bolikh heard</span>
+            <div id="t-out"></div>
+          </div>
+          <div class="t-foot"><button class="btn ghost" type="button" id="t-again" hidden>Read again</button><button class="btn primary" type="button" id="t-next" disabled>Next sentence</button></div>
+        </div>
+
+        <div class="tstep" data-step="done" hidden>
+          <div class="t-top"><span></span><span class="t-muted">Step 3 of 3</span></div>
+          <h1 id="t-done-title"></h1>
+          <p class="sub" id="t-done-sub"></p>
+          <div class="card list" id="t-fixes"></div>
+          <div class="t-foot"><button class="btn ghost" type="button" data-go="home">Discard</button><button class="btn primary" type="button" id="t-save"></button></div>
+        </div>
       </section>
 
       <!-- Dictionary -->

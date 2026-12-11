@@ -11,6 +11,7 @@ mod insert;
 mod permissions;
 mod settings;
 mod text;
+mod train;
 
 use engine::{Engine, ModelState};
 use serde::Serialize;
@@ -79,6 +80,8 @@ pub struct Core {
     last_used: Mutex<Instant>,
     /// True while the model is out of memory because the app was idle (it is still on disk).
     asleep: std::sync::atomic::AtomicBool,
+    /// True while the Train page is recording a sentence; the dictation key is ignored meanwhile.
+    training: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Serialize, Clone)]
@@ -217,6 +220,9 @@ impl Core {
     // ---------- Dictation ----------
 
     fn start_recording(&self, hands_free: bool) {
+        if self.training.load(Ordering::SeqCst) {
+            return;
+        }
         {
             let s = self.session.lock().unwrap();
             if s.recording {
@@ -756,6 +762,77 @@ async fn test_microphone(core: tauri::State<'_, Arc<Core>>) -> Result<f32, Strin
     .map_err(|e| e.to_string())?
 }
 
+// ---------- Training ----------
+
+/// Starts recording one training sentence. Nothing is typed; `train_stop` returns the text.
+#[tauri::command]
+async fn train_start(core: tauri::State<'_, Arc<Core>>) -> Result<(), String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if core.session.lock().unwrap().recording {
+            return Err("Dictation in progress".to_string());
+        }
+        if !core.engine.is_ready() && !core.asleep.load(Ordering::SeqCst) {
+            return Err(core.model_message());
+        }
+        if core.training.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let waker = core.clone();
+        std::thread::spawn(move || waker.wake_model());
+        core.recorder.start(&core.settings().microphone).inspect_err(|_| core.training.store(false, Ordering::SeqCst))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Stops the training recording and returns what the model heard, without any clean-up
+/// beyond dropping "um" and "uh", so the comparison sees the model's own words.
+#[tauri::command]
+async fn train_stop(core: tauri::State<'_, Arc<Core>>) -> Result<String, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !core.training.swap(false, Ordering::SeqCst) {
+            return Err("Not recording".to_string());
+        }
+        let (samples, rate) = core.recorder.stop();
+        if samples.len() < rate as usize / 2 {
+            return Err("That was too short. Click the microphone, read the whole sentence, then click again.".into());
+        }
+        if audio::peak(&samples) < SILENT_PEAK {
+            return Err("No sound from the microphone".into());
+        }
+        let audio16k = audio::resample_to_16k(&samples, rate);
+        core.wake_model();
+        *core.last_used.lock().unwrap() = Instant::now();
+        let raw = core.engine.transcribe_16k(audio::trim_silence(&audio16k))?;
+        Ok(text::remove_fillers(&raw).trim().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn train_cancel(core: CoreState) {
+    if core.training.swap(false, Ordering::SeqCst) {
+        let _ = core.recorder.stop();
+    }
+}
+
+/// Compares the sentence as meant with what was heard, and suggests safe Dictionary fixes.
+#[tauri::command]
+fn train_check(meant: String, heard: String) -> train::Check {
+    train::check(&meant, &heard)
+}
+
+/// A dictation corrected in History.
+#[tauri::command]
+fn update_history(core: CoreState, ts: i64, text: String) {
+    // No "history" event: the page already shows the new text, and a reload would drop
+    // the "Always write…?" questions it is about to show.
+    core.history.lock().unwrap().update(ts, text);
+}
+
 /// Linux display-stack workarounds; must run before GTK/WebKit initialise.
 #[cfg(target_os = "linux")]
 fn linux_env_fixes() {
@@ -795,7 +872,12 @@ pub fn run() {
             list_microphones,
             get_totals,
             export_history,
-            check_update
+            check_update,
+            train_start,
+            train_stop,
+            train_cancel,
+            train_check,
+            update_history
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -844,6 +926,7 @@ pub fn run() {
                 voice,
                 last_used: Mutex::new(Instant::now()),
                 asleep: std::sync::atomic::AtomicBool::new(false),
+                training: std::sync::atomic::AtomicBool::new(false),
             });
             app.manage(core.clone());
             core.clone().watch_for_idle();

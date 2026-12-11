@@ -399,3 +399,22 @@ mod tests {
         assert!(engine.transcribe_16k(&vec![0.0; 16_000]).is_ok());
     }
 }
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    /// BOLIKH_MODELS=<app data>/models cargo test --release --lib switch_models -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn switch_models() {
+        let root: PathBuf = std::env::var("BOLIKH_MODELS").unwrap().into();
+        let e = Engine::new(root, ModelKind::Parakeet);
+        e.prepare(&|s| println!("parakeet: {s:?}")).unwrap();
+        println!("switch -> {}", e.set_kind(ModelKind::Cohere));
+        e.prepare(&|s| println!("cohere: {s:?}")).unwrap();
+        println!("text: {:?}", e.transcribe_16k(&vec![0.0; 32_000]));
+        println!("switch back -> {}", e.set_kind(ModelKind::Parakeet));
+        e.prepare(&|s| println!("parakeet: {s:?}")).unwrap();
+    }
+}

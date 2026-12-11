@@ -459,9 +459,12 @@ impl Core {
         } else {
             self.model_message()
         };
-        if let Some(t) = &*self.tray.lock().unwrap() {
-            let _ = t.status.set_text(status);
-            let _ = t.toggle.set_text(if recording { "Stop dictation" } else { "Start dictation (hands-free)" });
+        // Copy the menu items out before changing them: from a background thread, set_text waits
+        // for the main thread, which may itself be waiting for this lock (a freeze when switching models).
+        let items = self.tray.lock().unwrap().as_ref().map(|t| (t.status.clone(), t.toggle.clone()));
+        if let Some((status_item, toggle)) = items {
+            let _ = status_item.set_text(status);
+            let _ = toggle.set_text(if recording { "Stop dictation" } else { "Start dictation (hands-free)" });
         }
     }
 }
@@ -613,10 +616,16 @@ fn get_status(core: CoreState) -> AppStatus {
 #[tauri::command]
 fn save_settings(core: CoreState, settings: Settings) {
     core.engine.set_words(listen_words(&settings));
-    // A different speech model was picked: drop the old one, then download (first time) and load the new one.
-    if core.engine.set_kind(settings.model) {
-        core.set_model_state(ModelState::NotLoaded);
-        core.inner().prepare_model();
+    // A different speech model was picked: drop the old one, then download (first time) and load
+    // the new one, off the main thread so the window never waits for a model that is still loading.
+    if core.engine.kind() != settings.model {
+        let (c, kind) = (core.inner().clone(), settings.model);
+        std::thread::spawn(move || {
+            if c.engine.set_kind(kind) {
+                c.set_model_state(ModelState::NotLoaded);
+                c.prepare_model();
+            }
+        });
     }
     *core.settings.write().unwrap() = settings.clone();
     settings.save(&core.settings_path);

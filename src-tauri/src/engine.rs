@@ -418,3 +418,55 @@ mod switch_tests {
         e.prepare(&|s| println!("parakeet: {s:?}")).unwrap();
     }
 }
+
+#[cfg(test)]
+mod compare_tests {
+    use super::*;
+
+    fn read_wav(path: &std::path::Path) -> Vec<f32> {
+        let bytes = std::fs::read(path).unwrap();
+        let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+        bytes[data..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect()
+    }
+
+    /// Runs every kept dictation (see "keep-audio") through Parakeet, Parakeet with the user's
+    /// words, and Cohere, and writes a TSV table.
+    ///   BOLIKH_DATA=<app data dir> BOLIKH_OUT=<file.tsv> cargo test --release --lib compare_models -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn compare_models() {
+        let data: PathBuf = std::env::var("BOLIKH_DATA").unwrap().into();
+        let settings: crate::settings::Settings =
+            serde_json::from_str(&std::fs::read_to_string(data.join("settings.json")).unwrap()).unwrap();
+        let mut files: Vec<_> = std::fs::read_dir(data.join("test-audio"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "wav"))
+            .collect();
+        files.sort();
+        let audio: Vec<Vec<f32>> = files.iter().map(|f| read_wav(f)).collect();
+        let mut rows: Vec<Vec<String>> = files.iter().map(|f| vec![f.file_stem().unwrap().to_string_lossy().to_string()]).collect();
+
+        let e = Engine::new(data.join("models"), ModelKind::Parakeet);
+        e.prepare(&|_| {}).unwrap();
+        let words = Words::new(&settings.words, settings.word_strength);
+        for (i, a) in audio.iter().enumerate() {
+            let enc = e.encode_16k(a).unwrap();
+            rows[i].push(format!("{:.1}", a.len() as f32 / 16_000.0));
+            rows[i].push(e.decode(&enc, None).unwrap());
+            rows[i].push(e.decode(&enc, words.as_ref()).unwrap());
+        }
+        e.set_kind(ModelKind::Cohere);
+        e.prepare(&|_| {}).unwrap();
+        for (i, a) in audio.iter().enumerate() {
+            rows[i].push(e.transcribe_16k(a).unwrap());
+        }
+        let mut out = String::from("id\tsecs\tparakeet\tparakeet+words\tcohere\n");
+        for r in &rows {
+            out.push_str(&r.iter().map(|c| c.replace(['\t', '\n'], " ")).collect::<Vec<_>>().join("\t"));
+            out.push('\n');
+        }
+        std::fs::write(std::env::var("BOLIKH_OUT").unwrap(), &out).unwrap();
+        println!("{out}");
+    }
+}

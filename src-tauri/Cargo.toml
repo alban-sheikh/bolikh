@@ -38,6 +38,10 @@ ort = { version = "=2.0.0-rc.12", default-features = false }
 ndarray = "0.17"
 rustfft = "6"
 
+[features]
+# Local test builds only: keep dictation audio to compare speech models. Never enabled in releases.
+keep-audio = []
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

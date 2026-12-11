@@ -312,6 +312,10 @@ impl Core {
                 }
             };
             let settings = core.settings();
+            // Local test builds only (cargo feature "keep-audio", never in releases): keep the
+            // dictation's sound so the speech models can be compared on the user's real voice.
+            #[cfg(feature = "keep-audio")]
+            keep_test_audio(&core.models_root, speech, &raw, settings.model);
             if settings.voice_commands && text::is_scratch_only(&raw, settings.command_lead_word) {
                 core.scratch_last();
                 return;
@@ -910,6 +914,33 @@ fn update_history(core: CoreState, ts: i64, text: String) {
     // No "history" event: the page already shows the new text, and a reload would drop
     // the "Always write…?" questions it is about to show.
     core.history.lock().unwrap().update(ts, text);
+}
+
+/// Writes `<app data>/test-audio/<time>.wav` (16 kHz mono) and a .txt with the model and its text.
+#[cfg(feature = "keep-audio")]
+fn keep_test_audio(models_root: &std::path::Path, speech: &[f32], raw: &str, model: settings::ModelKind) {
+    let Some(dir) = models_root.parent().map(|d| d.join("test-audio")) else { return };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let name = now_ms().to_string();
+    let data: Vec<u8> = speech.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+    let mut wav = Vec::with_capacity(44 + data.len());
+    wav.extend(b"RIFF");
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(16_000u32.to_le_bytes());
+    wav.extend(32_000u32.to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    let _ = std::fs::write(dir.join(format!("{name}.wav")), wav);
+    let _ = std::fs::write(dir.join(format!("{name}.txt")), format!("{model:?}\n{raw}\n"));
 }
 
 /// Linux display-stack workarounds; must run before GTK/WebKit initialise.

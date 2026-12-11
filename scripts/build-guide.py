@@ -33,7 +33,10 @@ GROUPS = [
      "Change your mind while speaking, or right after.",
      [("Send it today scratch that send it tomorrow", "Send it tomorrow"),
       ("scratch that", "Said on its own, it deletes the dictation you just made"),
+      ("Bolikh delete that", "Works the same as “scratch that”"),
       ("this is all caps urgent", "this is URGENT")],
+     "“Delete that” only counts after “Bolikh”, so “please delete that file” is typed as you said it. "
+     "With “Commands need a lead word” switched on, say “Bolikh scratch that”. "
      "Pressing Esc while recording cancels it, and nothing is typed."),
     ("Punctuation",
      "Bolikh adds commas, full stops and question marks by itself. Say them when you want to be exact.",

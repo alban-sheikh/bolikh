@@ -25,7 +25,7 @@ pub fn process(raw: &str, s: &Settings) -> String {
         return text;
     }
     if s.voice_commands {
-        text = apply_scratch(&text);
+        text = apply_scratch(&text, s.command_lead_word);
     }
     for r in &s.replacements {
         let from = r.from.trim();
@@ -56,23 +56,32 @@ pub fn process(raw: &str, s: &Settings) -> String {
     text
 }
 
-/// True when the whole dictation is just "scratch that": the caller deletes the previous one.
-pub fn is_scratch_only(raw: &str) -> bool {
+/// "Scratch that" on its own, or "Bolikh scratch that" / "Bolikh delete that". With
+/// `lead_needed`, only the forms that start with the app's name count.
+static SCRATCH_PHRASE: Lazy<[String; 2]> = Lazy::new(|| {
+    let named = format!(r"\b(?:{NAME_HEARD}|bowling|bollocks)\b[,:]?\s+(?:scratch|delete)\s+that\b");
+    [format!(r"(?:{named}|\bscratch\s+that\b)"), named]
+});
+
+/// True when the whole dictation is just a scratch command: the caller deletes the previous one.
+pub fn is_scratch_only(raw: &str, lead_needed: bool) -> bool {
+    static ONLY: Lazy<[Regex; 2]> = Lazy::new(|| SCRATCH_PHRASE.clone().map(|p| Regex::new(&format!("(?i)^{p}$")).unwrap()));
     let said: String = remove_fillers(raw)
         .chars()
         .filter(|c| c.is_alphabetic() || *c == ' ')
-        .collect::<String>()
-        .to_lowercase();
-    said.split_whitespace().collect::<Vec<_>>() == ["scratch", "that"]
+        .collect::<String>();
+    ONLY[lead_needed as usize].is_match(&said.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// "Send it Monday. Scratch that. Send it Tuesday." keeps only what follows the command.
-fn apply_scratch(input: &str) -> String {
-    static SCRATCH: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?is)^.*\bscratch that\b[,.!?;:]*\s*").unwrap());
-    if !SCRATCH.is_match(input) {
+fn apply_scratch(input: &str, lead_needed: bool) -> String {
+    static SCRATCH: Lazy<[Regex; 2]> =
+        Lazy::new(|| SCRATCH_PHRASE.clone().map(|p| Regex::new(&format!(r"(?is)^.*{p}[,.!?;:]*\s*")).unwrap()));
+    let re = &SCRATCH[lead_needed as usize];
+    if !re.is_match(input) {
         return input.to_string();
     }
-    capitalize_marked(&format!("{MARKER}{}", SCRATCH.replace(input, "")), false)
+    capitalize_marked(&format!("{MARKER}{}", re.replace(input, "")), false)
 }
 
 /// Capitalises the first letter after each MARKER (and after a line break, if asked), then drops the markers.
@@ -1219,9 +1228,20 @@ mod tests {
             ("Name tab key age", "Name\tage"),
             ("Send it Monday. Scratch that. send it Tuesday.", "Send it Tuesday."),
         ]);
-        assert!(is_scratch_only("Um, scratch that."));
-        assert!(!is_scratch_only("Scratch that idea."));
+        assert!(is_scratch_only("Um, scratch that.", false));
+        assert!(!is_scratch_only("Scratch that idea.", false));
+        assert!(is_scratch_only("Bolikh, scratch that.", false));
+        assert!(is_scratch_only("Bolik delete that.", true));
+        assert!(!is_scratch_only("Scratch that.", true));
+        assert!(!is_scratch_only("Delete that.", false));
         assert_eq!(process("Send it Monday. Scratch that.", &settings()), "");
+        assert_eq!(process("Send it Monday. Bolikh, scratch that. Send it Tuesday.", &settings()), "Send it Tuesday.");
+        assert_eq!(process("Send it Monday, bowling delete that, send it Tuesday.", &settings()), "Send it Tuesday.");
+        assert_eq!(process("Please delete that file.", &settings()), "Please delete that file.");
+        let mut strict = settings();
+        strict.command_lead_word = true;
+        assert_eq!(process("I said scratch that idea.", &strict), "I said scratch that idea.");
+        assert_eq!(process("Send it Monday. Bolikh delete that. Send it Tuesday.", &strict), "Send it Tuesday.");
     }
 
     #[test]

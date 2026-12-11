@@ -295,7 +295,7 @@ impl Core {
                 }
             };
             let settings = core.settings();
-            if settings.voice_commands && text::is_scratch_only(&raw) {
+            if settings.voice_commands && text::is_scratch_only(&raw, settings.command_lead_word) {
                 core.scratch_last();
                 return;
             }
@@ -705,6 +705,25 @@ fn set_autostart(app: AppHandle, enabled: bool) -> bool {
     al.is_enabled().unwrap_or(false)
 }
 
+/// The program inside the app was renamed (aazad-voice → Bolikh). An "Open at login" entry made
+/// by an older version still points at the old file, so rewrite it when the path no longer matches.
+#[cfg(target_os = "macos")]
+fn refresh_login_item(app: &AppHandle) {
+    let al = app.autolaunch();
+    if !al.is_enabled().unwrap_or(false) {
+        return;
+    }
+    let (Ok(exe), Some(home)) = (std::env::current_exe(), std::env::var_os("HOME")) else { return };
+    let plist = std::path::Path::new(&home).join("Library/LaunchAgents/Bolikh.plist");
+    let current = std::fs::read_to_string(&plist).unwrap_or_default();
+    if !current.contains(&*exe.to_string_lossy()) {
+        let _ = al.disable();
+        if let Err(e) = al.enable() {
+            log::warn!("could not refresh the login item: {e}");
+        }
+    }
+}
+
 /// Microphones to offer in Settings. Empty on Linux, where the sound server's own device choice
 /// is followed (raw ALSA device names are not something to pick from).
 #[tauri::command]
@@ -781,6 +800,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            refresh_login_item(app.handle());
 
             let handle = app.handle().clone();
             let config_dir = app.path().app_config_dir()?;

@@ -53,6 +53,17 @@ impl CohereModel {
         Ok(Self { encoder, decoder, pieces, prompt, mel: mel_filters(), window: hann_window() })
     }
 
+    /// "clean" (drops fillers and false starts) instead of "verbatim" writing.
+    pub fn set_clean(&mut self, clean: bool, ids_of: impl Fn(&str) -> Option<i64>) {
+        if let Some(id) = ids_of(if clean { "<|clean|>" } else { "<|verbatim|>" }) {
+            self.prompt[4] = id;
+        }
+    }
+
+    pub fn token_id(&self, piece: &str) -> Option<i64> {
+        self.pieces.iter().position(|p| p == piece).map(|i| i as i64)
+    }
+
     /// Transcribes up to `MAX_SECS` of 16 kHz mono audio.
     pub fn transcribe(&mut self, audio: &[f32]) -> Result<String, String> {
         if audio.len() < HOP * 2 {
@@ -281,7 +292,63 @@ mod tests {
             let samples: Vec<f32> = bytes[data..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
             let t = std::time::Instant::now();
             let text = m.transcribe(&samples).unwrap();
-            println!("{} ({:.1}s audio, {:?})\n  cohere: {text}", path.display(), samples.len() as f32 / 16000.0, t.elapsed());
+            println!("{} ({:.1}s audio, {:?})\n  verbatim: {text}", path.display(), samples.len() as f32 / 16000.0, t.elapsed());
+            let ids: Vec<Option<i64>> = ["<|clean|>", "<|verbatim|>"].iter().map(|p| m.token_id(p)).collect();
+            m.set_clean(true, |p| if p == "<|clean|>" { ids[0] } else { ids[1] });
+            println!("  clean:    {}", m.transcribe(&samples).unwrap());
+            m.set_clean(false, |p| if p == "<|clean|>" { ids[0] } else { ids[1] });
         }
+    }
+}
+
+/// Writing systems other than Latin that the model can output, and the languages that use them.
+const SCRIPTS: &[(&str, &[&str])] = &[
+    ("han", &["ja", "zh"]),
+    ("kana", &["ja"]),
+    ("hangul", &["ko"]),
+    ("arabic", &["ar"]),
+    ("greek", &["el"]),
+];
+
+fn script_of(c: char) -> Option<&'static str> {
+    match c as u32 {
+        0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF66..=0xFF9F => Some("kana"),
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF => Some("han"),
+        0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF => Some("hangul"),
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF => Some("arabic"),
+        0x0370..=0x03FF | 0x1F00..=0x1FFF => Some("greek"),
+        _ => None,
+    }
+}
+
+/// On a near-silent clip the model sometimes invents a word in another language ("すごい").
+/// Text in a writing system that none of the computer's languages use is dropped.
+pub fn in_known_script(text: &str, languages: &[String]) -> bool {
+    text.chars().filter_map(script_of).all(|script| {
+        let users = SCRIPTS.iter().find(|(s, _)| *s == script).map(|(_, l)| *l).unwrap_or(&[]);
+        languages.iter().any(|lang| users.iter().any(|u| lang.to_lowercase().starts_with(u)))
+    })
+}
+
+/// The computer's preferred languages ("en-IN", "hi-IN", …), read once.
+pub fn system_languages() -> &'static [String] {
+    static LANGS: once_cell::sync::Lazy<Vec<String>> = once_cell::sync::Lazy::new(|| sys_locale::get_locales().collect());
+    &LANGS
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::in_known_script;
+    #[test]
+    fn drops_unknown_scripts() {
+        let en = vec!["en-IN".to_string(), "hi-IN".to_string()];
+        assert!(!in_known_script("すごい。", &en));
+        assert!(!in_known_script("你好", &en));
+        assert!(in_known_script("Check if Sankalp replied.", &en));
+        assert!(in_known_script("Ça va, café?", &en));
+        let ja = vec!["ja-JP".to_string()];
+        assert!(in_known_script("すごい。", &ja));
+        assert!(in_known_script("東京", &ja));
+        assert!(!in_known_script("안녕", &ja));
     }
 }

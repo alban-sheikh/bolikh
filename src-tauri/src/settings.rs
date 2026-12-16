@@ -71,11 +71,17 @@ pub enum LinuxPaste {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum ModelKind {
-    /// NVIDIA Parakeet TDT 0.6B v3: fast, 25 European languages. The default.
-    #[default]
+    /// NVIDIA Parakeet TDT 0.6B v3: fast, 25 European languages. Needed for Train.
     Parakeet,
-    /// Cohere Transcribe 2 Nano: 14 languages, optional download.
+    /// Cohere Transcribe 2 Nano: 14 languages, better with accents and names. The default.
+    #[default]
     Cohere,
+}
+
+impl ModelKind {
+    fn earlier_installs() -> Self {
+        ModelKind::Parakeet
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -89,6 +95,9 @@ pub struct Replacement {
 pub struct Settings {
     pub trigger: Trigger,
     pub mode: Mode,
+    /// New installs start on Cohere; settings saved before this field existed keep Parakeet, so
+    /// an update never starts a surprise download.
+    #[serde(default = "ModelKind::earlier_installs")]
     pub model: ModelKind,
     pub play_sounds: bool,
     pub add_trailing_space: bool,
@@ -131,7 +140,7 @@ impl Default for Settings {
         Self {
             trigger: Trigger::platform_default(),
             mode: Mode::Smart,
-            model: ModelKind::Parakeet,
+            model: ModelKind::Cohere,
             play_sounds: true,
             add_trailing_space: true,
             restore_clipboard: true,
@@ -174,5 +183,18 @@ impl Settings {
         if let Ok(json) = serde_json::to_string_pretty(self) {
             let _ = std::fs::write(path, json);
         }
+    }
+}
+
+#[cfg(test)]
+mod model_default_tests {
+    use super::*;
+    #[test]
+    fn new_installs_get_cohere_and_updates_keep_parakeet() {
+        assert_eq!(Settings::default().model, ModelKind::Cohere);
+        let old: Settings = serde_json::from_str(r#"{"playSounds": true}"#).unwrap();
+        assert_eq!(old.model, ModelKind::Parakeet);
+        let chosen: Settings = serde_json::from_str(r#"{"model": "cohere"}"#).unwrap();
+        assert_eq!(chosen.model, ModelKind::Cohere);
     }
 }

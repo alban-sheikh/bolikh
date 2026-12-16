@@ -281,7 +281,7 @@ impl Engine {
                 samples.resize(16_000, 0.0);
             }
             let part = model.transcribe(&samples)?;
-            if !part.is_empty() {
+            if !part.is_empty() && crate::cohere::in_known_script(&part, crate::cohere::system_languages()) {
                 if !text.is_empty() {
                     text.push(' ');
                 }

@@ -167,7 +167,7 @@ Thanks</span></div>
         <p class="sub">Choose how you trigger dictation and what gets typed.</p>
         <h2>Speech model</h2>
         <div class="card rows">
-          <div class="row"><div class="label"><b>Model</b><span id="model-help"></span></div><select id="model-kind"><option value="parakeet">Parakeet (default)</option><option value="cohere">Cohere Transcribe 2 Nano</option></select></div>
+          <div class="row"><div class="label"><b>Model</b><span id="model-help"></span></div><select id="model-kind"><option value="cohere">Cohere Transcribe 2 Nano (default)</option><option value="parakeet">Parakeet</option></select></div>
         </div>
         <h2>Shortcut</h2>
         <div class="card rows">
@@ -318,8 +318,9 @@ Thanks</span></div>
           <p>Private, offline dictation for every app.<br />Speech recognition runs entirely on this computer.</p>
           <div class="update"><button class="btn small" id="update-check" type="button">Check for updates</button><span id="update-note">Checks only when you click. Contacts github.com.</span><button class="btn small primary" id="update-get" type="button" hidden>Download</button></div>
           <div class="legal" style="margin-top:22px">
-            Speech model: NVIDIA Parakeet TDT 0.6B v3, licensed CC-BY-4.0<br />
-            ONNX export by istupakov · Runtime: ONNX Runtime (MIT) · transcribe-rs (MIT)<br />
+            Speech models: Cohere Transcribe 2 Nano (Apache-2.0), ONNX export by investguy ·
+            NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), ONNX export by istupakov<br />
+            Runtime: ONNX Runtime (MIT) · transcribe-rs (MIT)<br />
             Built with Tauri (MIT/Apache-2.0)
           </div>
         </div>

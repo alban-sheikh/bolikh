@@ -37,6 +37,7 @@ ort = { version = "=2.0.0-rc.12", default-features = false }
 # Cohere Transcribe 2 Nano (optional second model): features and decoding done here.
 ndarray = "0.17"
 rustfft = "6"
+sys-locale = "0.3"
 
 [features]
 # Local test builds only: keep dictation audio to compare speech models. Never enabled in releases.

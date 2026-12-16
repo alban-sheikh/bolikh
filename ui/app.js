@@ -57,14 +57,14 @@ $("#model-kind").addEventListener("change", (e) => save({ model: e.target.value 
 
 const MODEL_HELP = {
   parakeet: "NVIDIA Parakeet v3. Very fast on every computer. English and 24 other European languages. Supports Train.",
-  cohere: "Cohere Transcribe 2 Nano, new in December 2026. May handle accents better. 14 languages: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean and Vietnamese. Train doesn't work with it yet.",
+  cohere: "Cohere Transcribe 2 Nano. Better with accents, names and punctuation. 14 languages: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean and Vietnamese. Train doesn't work with it yet.",
 };
 function renderModelChoice() {
   const s = status.settings;
   const sel = $("#model-kind");
-  if (document.activeElement !== sel) sel.value = s.model || "parakeet";
-  let help = MODEL_HELP[s.model || "parakeet"];
-  if ((s.model || "parakeet") === "parakeet" && !status.cohereDownloaded) help += ` Cohere is a one-time ${status.cohereSizeMb} MB download when you pick it.`;
+  if (document.activeElement !== sel) sel.value = s.model || "cohere";
+  let help = MODEL_HELP[s.model || "cohere"];
+  if ((s.model || "cohere") === "parakeet" && !status.cohereDownloaded) help += ` Cohere is a one-time ${status.cohereSizeMb} MB download when you pick it.`;
   $("#model-help").textContent = help;
   const cohere = s.model === "cohere";
   $("#t-model-note").hidden = !cohere;
@@ -421,7 +421,7 @@ function renderOnboarding() {
 
   // 3. Model
   const m = status.model;
-  const modelBody = [el("p", { textContent: `Downloads NVIDIA Parakeet v3 (${status.modelSizeMb} MB) once. After that everything works offline.` })];
+  const modelBody = [el("p", { textContent: `Downloads the speech model (${status.modelSizeMb} MB) once. After that everything works offline.` })];
   if (m.kind === "downloading") {
     const bar = el("div", { className: "progress" }, el("i", { style: `width:${m.progress * 100}%` }));
     modelBody.push(bar, el("p", { textContent: `${Math.round(m.progress * 100)}%` }));

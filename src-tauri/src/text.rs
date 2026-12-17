@@ -300,13 +300,19 @@ pub fn remove_fillers(input: &str) -> String {
     }
 }
 
+/// Every everyday way of asking for a new line or paragraph does the same job: "new line",
+/// "next line", "change line", "line change", "start a new line", "go to the next line",
+/// "line break", and the same with "paragraph". The model also writes "Newline", "new-line".
+const LINE: &str = r"(?:(?:start|begin|go\s+to|move\s+to|jump\s+to)\s+(?:(?:a|an|the|on\s+the)\s+)?)?(?:new[\s-]*lines?|next\s+line)|change\s+(?:the\s+)?line|line\s+(?:change|break)|break\s+(?:the\s+)?line";
+const PARAGRAPH: &str = r"(?:(?:start|begin|go\s+to|move\s+to|jump\s+to)\s+(?:(?:a|an|the|on\s+the)\s+)?)?(?:new[\s-]*paragraphs?|next\s+paragraph)|change\s+(?:the\s+)?paragraph|paragraph\s+(?:change|break)";
+
 /// Spoken formatting commands. Punctuation before the command is kept; punctuation
 /// the model adds after it is dropped ("Hello. New line. World" → "Hello.\nWorld").
 const COMMAND_PHRASES: [(&str, &str); 4] = [
     // The model also writes these as "Newline", "new-line" or in the plural.
-    (r"new[\s-]*paragraphs?|next\s+paragraph|change\s+(?:the\s+)?paragraph", "\n\n"),
+    (PARAGRAPH, "\n\n"),
     // "Line change" is how many Indian English speakers say it.
-    (r"new[\s-]*lines?|next\s+line|change\s+(?:the\s+)?line|line\s+change", "\n"),
+    (LINE, "\n"),
     (r"bullet\s+points?", "\n• \u{1}"),
     (r"tab\s+key", "\t"),
 ];
@@ -1368,6 +1374,25 @@ mod tests {
         assert_eq!(process("In your decision, hash one, you can build the front end.", &s), "In your decision, #1, you can build the front end.");
         assert_eq!(process("Names like Alban, Hash, Salauddin are missed.", &s), "Names like Alban, Hash, Salauddin are missed.");
         assert_eq!(process("Use hashtag launch.", &s), "Use #launch.");
+    }
+
+
+    #[test]
+    fn every_way_of_saying_new_line() {
+        let lead = Settings { command_lead_word: true, ..settings() };
+        for said in [
+            "new line", "next line", "change line", "change the line", "line change", "start new line",
+            "start a new line", "go to the next line", "move to next line", "line break", "break the line", "newline",
+        ] {
+            assert_eq!(process(&format!("Point one. Bolikh {said}. Point two."), &lead), "Point one.\nPoint two.", "{said}");
+            assert_eq!(process(&format!("Point one. {said}. Point two."), &settings()), "Point one.\nPoint two.", "{said}");
+        }
+        for said in ["new paragraph", "next paragraph", "change paragraph", "paragraph change", "start a new paragraph", "paragraph break", "go to next paragraph"] {
+            assert_eq!(process(&format!("Point one. Bolikh {said}. Point two."), &lead), "Point one.\n\nPoint two.", "{said}");
+        }
+        // Without "Bolikh" these stay as words when the lead word is needed.
+        assert_eq!(process("We start a new line of products.", &lead), "We start a new line of products.");
+        assert_eq!(process("Is there a line break in the file?", &lead), "Is there a line break in the file?");
     }
 
 }

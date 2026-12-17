@@ -305,7 +305,8 @@ pub fn remove_fillers(input: &str) -> String {
 const COMMAND_PHRASES: [(&str, &str); 4] = [
     // The model also writes these as "Newline", "new-line" or in the plural.
     (r"new[\s-]*paragraphs?|next\s+paragraph|change\s+(?:the\s+)?paragraph", "\n\n"),
-    (r"new[\s-]*lines?|next\s+line|change\s+(?:the\s+)?line", "\n"),
+    // "Line change" is how many Indian English speakers say it.
+    (r"new[\s-]*lines?|next\s+line|change\s+(?:the\s+)?line|line\s+change", "\n"),
     (r"bullet\s+points?", "\n• \u{1}"),
     (r"tab\s+key", "\t"),
 ];
@@ -532,8 +533,33 @@ static SYMBOLS: Lazy<Vec<(Regex, &'static str, Fit)>> = Lazy::new(|| {
     .collect()
 });
 
+/// "Hash one", "hash 93", "hash one six seven" → "#1", "#93", "#167". Only before a number, so
+/// the name Hash stays. Digits said one by one join up, the way issue numbers are read out.
+fn hash_numbers(input: &str) -> String {
+    const WORDS: [&str; 21] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ];
+    static HASH: Lazy<Regex> = Lazy::new(|| {
+        let num = format!(r"\d+|{}", WORDS.join("|"));
+        let digit = r"\d|zero|one|two|three|four|five|six|seven|eight|nine";
+        Regex::new(&format!(r"(?i)\bhash\s+(?:number\s+)?((?:{num})(?:\s+(?:{digit}))*)\b")).unwrap()
+    });
+    HASH.replace_all(input, |c: &regex::Captures| {
+        let digits: String = c[1]
+            .split_whitespace()
+            .map(|w| {
+                let w = w.to_lowercase();
+                WORDS.iter().position(|x| *x == w).map_or(w, |i| i.to_string())
+            })
+            .collect();
+        format!("#{digits}")
+    })
+    .into_owned()
+}
+
 pub fn spoken_symbols(input: &str) -> String {
-    let mut text = input.to_string();
+    let mut text = hash_numbers(input);
     let mut changed = false;
     for (re, symbol, fit) in SYMBOLS.iter() {
         if !re.is_match(&text) {
@@ -1327,6 +1353,21 @@ mod tests {
                 println!("{}\n  raw: {raw}\n  out: {out}", cols[0]);
             }
         }
+    }
+
+
+    #[test]
+    fn line_change_and_hash_numbers() {
+        let s = settings(); // lead word off
+        assert_eq!(process("You can build the front end. Line change. Two. We should not link it.", &s), "You can build the front end.\nTwo. We should not link it.");
+        let lead = Settings { command_lead_word: true, ..settings() };
+        assert_eq!(process("Point one. Bolikh line change. Point two.", &lead), "Point one.\nPoint two.");
+        assert_eq!(process("Bolikh, line change, two, we should not link it.", &lead), "\nTwo, we should not link it.");
+        assert_eq!(process("We made a line change in the code.", &lead), "We made a line change in the code.");
+        assert_eq!(process("Are you sure hash 93 and hash one six seven is pending on me?", &s), "Are you sure #93 and #167 is pending on me?");
+        assert_eq!(process("In your decision, hash one, you can build the front end.", &s), "In your decision, #1, you can build the front end.");
+        assert_eq!(process("Names like Alban, Hash, Salauddin are missed.", &s), "Names like Alban, Hash, Salauddin are missed.");
+        assert_eq!(process("Use hashtag launch.", &s), "Use #launch.");
     }
 
 }

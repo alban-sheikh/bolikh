@@ -49,17 +49,51 @@ pub fn process(raw: &str, s: &Settings) -> String {
     if s.numbers_as_digits {
         text = convert_numbers(&text);
     }
-    let mut text = text.trim_matches(' ').to_string();
+    let mut text = end_sentence(text.trim_matches(' '));
     if s.add_trailing_space && text.chars().last().is_some_and(|c| c != '\n' && c != '\t') {
         text.push(' ');
     }
     text
 }
 
+/// Speech models sometimes stop without a full stop, mostly after long dictations. When the last
+/// sentence has a few words and ends in a letter or digit, this adds "?" if it opens like a
+/// question and "." otherwise. Short bits ("weather tomorrow") are left alone for search boxes.
+fn end_sentence(text: &str) -> String {
+    // Opening with a helping verb ("Are you…", "Can we…") asks. A question word asks only when a
+    // helping verb follows ("What is…", "When will…"): "When you react, …" is not a question.
+    // "Why" almost always asks.
+    const HELPING: &[&str] = &[
+        "are", "is", "am", "was", "were", "do", "does", "did", "can", "could", "will", "would", "should",
+        "shall", "may", "have", "has", "had", "isn't", "aren't", "don't", "doesn't", "didn't", "can't",
+        "won't", "wouldn't", "shouldn't", "what's", "where's", "who's", "how's",
+    ];
+    const QUESTION: &[&str] = &["what", "when", "where", "who", "whom", "whose", "which", "how"];
+    let mut out = text.to_string();
+    if !out.chars().last().is_some_and(|c| c.is_alphanumeric()) {
+        return out;
+    }
+    let start = out.rfind(|c: char| matches!(c, '.' | '?' | '!' | '\n' | ':' | ';')).map_or(0, |i| i + 1);
+    let last: Vec<&str> = out[start..].split_whitespace().collect();
+    // Sums, code and paths ("two + two = four", "src/main.rs") don't get a full stop.
+    if last.len() < 4 || out[start..].contains(['=', '+', '*', '/', '\\', '_', '|', '<', '>', '{', '}', '[', ']']) {
+        return out;
+    }
+    let word = |i: usize| last[i].trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase();
+    let (first, second) = (word(0), word(1));
+    let asks = first == "why"
+        || HELPING.contains(&first.as_str())
+        || (QUESTION.contains(&first.as_str()) && (HELPING.contains(&second.as_str()) || second == "about"));
+    out.push(if asks { '?' } else { '.' });
+    out
+}
+
 /// "Scratch that" on its own, or "Bolikh scratch that" / "Bolikh delete that". With
 /// `lead_needed`, only the forms that start with the app's name count.
 static SCRATCH_PHRASE: Lazy<[String; 2]> = Lazy::new(|| {
-    let named = format!(r"\b(?:{NAME_HEARD}|bowling|bollocks)\b[,:]?\s+(?:scratch|delete)\s+that\b");
+    // Also how it's heard mid-sentence: "bollock, delete that", "bullet delete that". Together
+    // with "scratch/delete that" these are not things people say otherwise.
+    let named = format!(r"\b(?:{NAME_HEARD}|bowling|bollocks?|bullet|bully)\b[,:.?!]?\s+(?:scratch|delete)\s+that\b");
     [format!(r"(?:{named}|\bscratch\s+that\b)"), named]
 });
 
@@ -267,24 +301,31 @@ pub fn remove_fillers(input: &str) -> String {
     }
 }
 
+/// Every everyday way of asking for a new line or paragraph does the same job: "new line",
+/// "next line", "change line", "line change", "start a new line", "go to the next line",
+/// "line break", and the same with "paragraph". The model also writes "Newline", "new-line".
+const LINE: &str = r"(?:(?:start|begin|go\s+to|move\s+to|jump\s+to)\s+(?:(?:a|an|the|on\s+the)\s+)?)?(?:new[\s-]*lines?|next\s+line)|change\s+(?:the\s+)?line|line\s+(?:change|break)|break\s+(?:the\s+)?line";
+const PARAGRAPH: &str = r"(?:(?:start|begin|go\s+to|move\s+to|jump\s+to)\s+(?:(?:a|an|the|on\s+the)\s+)?)?(?:new[\s-]*paragraphs?|next\s+paragraph)|change\s+(?:the\s+)?paragraph|paragraph\s+(?:change|break)";
+
 /// Spoken formatting commands. Punctuation before the command is kept; punctuation
 /// the model adds after it is dropped ("Hello. New line. World" → "Hello.\nWorld").
 const COMMAND_PHRASES: [(&str, &str); 4] = [
     // The model also writes these as "Newline", "new-line" or in the plural.
-    (r"new[\s-]*paragraphs?|next\s+paragraph|change\s+(?:the\s+)?paragraph", "\n\n"),
-    (r"new[\s-]*lines?|next\s+line|change\s+(?:the\s+)?line", "\n"),
+    (PARAGRAPH, "\n\n"),
+    // "Line change" is how many Indian English speakers say it.
+    (LINE, "\n"),
     (r"bullet\s+points?", "\n• \u{1}"),
     (r"tab\s+key", "\t"),
 ];
 
 /// How the model writes the app's name when it is said aloud. "Bowling" and "bollocks" are real
 /// words, so they only count as the name right before a command.
-const NAME_HEARD: &str = r"bow?ll?i(?:kh?|ck?|g|ch|que)|boleek|boling|polikh?";
+const NAME_HEARD: &str = r"bow?ll?i(?:kh?|ck?|g|ch|que)|boleek|boling|polikh?|polic|bornik";
 
 /// A word said before a command to mark it as one: "Bolikh new line", "create a new line",
 /// "insert a bullet point". May be followed by "a" or "the".
 static LEAD: Lazy<String> = Lazy::new(|| {
-    format!(r"\b(?:{NAME_HEARD}|bowling|bollocks|insert|create|add)\b[,:]?\s+(?:(?:a|the)\s+)?")
+    format!(r"\b(?:{NAME_HEARD}|bowling|bollocks?|insert|create|add)\b[,:]?\s+(?:(?:a|the)\s+)?")
 });
 
 /// The command table in two forms: lead word optional (index 0) and lead word required (1).
@@ -499,8 +540,33 @@ static SYMBOLS: Lazy<Vec<(Regex, &'static str, Fit)>> = Lazy::new(|| {
     .collect()
 });
 
+/// "Hash one", "hash 93", "hash one six seven" → "#1", "#93", "#167". Only before a number, so
+/// the name Hash stays. Digits said one by one join up, the way issue numbers are read out.
+fn hash_numbers(input: &str) -> String {
+    const WORDS: [&str; 21] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ];
+    static HASH: Lazy<Regex> = Lazy::new(|| {
+        let num = format!(r"\d+|{}", WORDS.join("|"));
+        let digit = r"\d|zero|one|two|three|four|five|six|seven|eight|nine";
+        Regex::new(&format!(r"(?i)\bhash\s+(?:number\s+)?((?:{num})(?:\s+(?:{digit}))*)\b")).unwrap()
+    });
+    HASH.replace_all(input, |c: &regex::Captures| {
+        let digits: String = c[1]
+            .split_whitespace()
+            .map(|w| {
+                let w = w.to_lowercase();
+                WORDS.iter().position(|x| *x == w).map_or(w, |i| i.to_string())
+            })
+            .collect();
+        format!("#{digits}")
+    })
+    .into_owned()
+}
+
 pub fn spoken_symbols(input: &str) -> String {
-    let mut text = input.to_string();
+    let mut text = hash_numbers(input);
     let mut changed = false;
     for (re, symbol, fit) in SYMBOLS.iter() {
         if !re.is_match(&text) {
@@ -1137,7 +1203,7 @@ mod tests {
             ("Shopping, create a numbered list, milk, next item eggs", "Shopping:\n1. Milk\n2. Eggs"),
             // The app's name is written properly; real words are left alone.
             ("It's not writing bolic itself.", "It's not writing Bolikh itself."),
-            ("bowlic writes the text", "Bolikh writes the text"),
+            ("bowlic writes the text", "Bolikh writes the text."),
             ("I use Polik and Bolig and bolikh daily.", "I use Bolikh and Bolikh and Bolikh daily."),
             ("The police found a metabolic bollard.", "The police found a metabolic bollard."),
             ("We went bowling on Friday.", "We went bowling on Friday."),
@@ -1251,4 +1317,108 @@ mod tests {
         assert_eq!(process("My sign off", &s), "Thanks,\nAlex");
         assert_eq!(process("Das ist, ähm, gut. Euh, oui.", &s), "Das ist gut. Oui.");
     }
+
+    #[test]
+    fn ends_sentences() {
+        check(&[
+            ("Whenever Yoda replied on thread you will get a notification", "Whenever Yoda replied on thread you will get a notification."),
+            ("Are you sure you are watching all the threads", "Are you sure you are watching all the threads?"),
+            ("Still no replies. Why did nobody answer this one", "Still no replies. Why did nobody answer this one?"),
+            ("When you react you will get a notification", "When you react you will get a notification."),
+            ("When will Sankalp send the file", "When will Sankalp send the file?"),
+            ("What I mean is we ship today", "What I mean is we ship today."),
+            ("weather tomorrow", "weather tomorrow"),
+            ("Check if Sankalp replied.", "Check if Sankalp replied."),
+            ("Is it done?", "Is it done?"),
+            ("The site is example.com", "The site is example.com"),
+        ]);
+    }
+
+    #[test]
+    fn scratch_as_cohere_hears_it() {
+        check(&[
+            ("It seems we have already, uh, we have bollock, delete that. It seems we attached only one list.", "It seems we attached only one list."),
+            ("Can we put? Can we create different bollock? Delete that. Can we create three files?", "Can we create three files?"),
+            ("Still no replies. It's not your, uh, bullet delete that. Still no replies.", "Still no replies."),
+            ("Fix the bullet list and delete that old file.", "Fix the bullet list and delete that old file."),
+        ]);
+        assert!(is_scratch_only("Bollock, delete that.", true));
+    }
+
+
+    /// Runs the app's text cleanup over the Cohere column of a comparison file (BOLIKH_TSV).
+    #[test]
+    #[ignore]
+    fn cleanup_on_comparison() {
+        let Ok(path) = std::env::var("BOLIKH_TSV") else { return };
+        let mut s: Settings = std::env::var("BOLIKH_SETTINGS")
+            .ok()
+            .and_then(|f| serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok())
+            .unwrap_or_default();
+        s.add_trailing_space = false;
+        for line in std::fs::read_to_string(path).unwrap().lines().skip(1) {
+            let cols: Vec<&str> = line.split('\t').collect();
+            let raw = cols.get(4).copied().unwrap_or("");
+            let out = process(raw, &s);
+            if out != raw {
+                println!("{}\n  raw: {raw}\n  out: {out:?}", cols[0]);
+            }
+        }
+    }
+
+
+    #[test]
+    fn line_change_and_hash_numbers() {
+        let s = settings(); // lead word off
+        assert_eq!(process("You can build the front end. Line change. Two. We should not link it.", &s), "You can build the front end.\nTwo. We should not link it.");
+        let lead = Settings { command_lead_word: true, ..settings() };
+        assert_eq!(process("Point one. Bolikh line change. Point two.", &lead), "Point one.\nPoint two.");
+        assert_eq!(process("Bolikh, line change, two, we should not link it.", &lead), "\nTwo, we should not link it.");
+        assert_eq!(process("We made a line change in the code.", &lead), "We made a line change in the code.");
+        assert_eq!(process("Are you sure hash 93 and hash one six seven is pending on me?", &s), "Are you sure #93 and #167 is pending on me?");
+        assert_eq!(process("In your decision, hash one, you can build the front end.", &s), "In your decision, #1, you can build the front end.");
+        assert_eq!(process("Names like Alban, Hash, Salauddin are missed.", &s), "Names like Alban, Hash, Salauddin are missed.");
+        assert_eq!(process("Use hashtag launch.", &s), "Use #launch.");
+    }
+
+
+    #[test]
+    fn every_way_of_saying_new_line() {
+        let lead = Settings { command_lead_word: true, ..settings() };
+        for said in [
+            "new line", "next line", "change line", "change the line", "line change", "start new line",
+            "start a new line", "go to the next line", "move to next line", "line break", "break the line", "newline",
+        ] {
+            assert_eq!(process(&format!("Point one. Bolikh {said}. Point two."), &lead), "Point one.\nPoint two.", "{said}");
+            assert_eq!(process(&format!("Point one. {said}. Point two."), &settings()), "Point one.\nPoint two.", "{said}");
+        }
+        for said in ["new paragraph", "next paragraph", "change paragraph", "paragraph change", "start a new paragraph", "paragraph break", "go to next paragraph"] {
+            assert_eq!(process(&format!("Point one. Bolikh {said}. Point two."), &lead), "Point one.\n\nPoint two.", "{said}");
+        }
+        assert_eq!(process("Bornik New Line.", &lead), "\n");
+        assert_eq!(process("Polic New Line.", &lead), "\n");
+        // Without "Bolikh" these stay as words when the lead word is needed.
+        assert_eq!(process("We start a new line of products.", &lead), "We start a new line of products.");
+        assert_eq!(process("Is there a line break in the file?", &lead), "Is there a line break in the file?");
+    }
+
+
+    /// Checks every guide example: BOLIKH_PAIRS is a JSON list of [said, typed] pairs
+    /// (python3 scripts/build-guide.py --pairs writes it).
+    #[test]
+    #[ignore]
+    fn guide_pairs() {
+        let Ok(path) = std::env::var("BOLIKH_PAIRS") else { return };
+        let pairs: Vec<(String, String)> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let s = settings();
+        let bad: Vec<String> = pairs
+            .iter()
+            .filter_map(|(said, typed)| {
+                let got = process(said, &s);
+                (got != *typed).then(|| format!("{said:?}\n  guide: {typed:?}\n  typed: {got:?}"))
+            })
+            .collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
 }

@@ -17,8 +17,9 @@ root = pathlib.Path(__file__).resolve().parent.parent
 GROUPS = [
     ("Lines and lists",
      "Say the command in the middle of your sentence, without pausing for it.",
-     [("Hi Priya new line thanks for the update", "Hi Priya\nThanks for the update"),
+     [("Hi Priya new line thanks for the update", "Hi Priya\nThanks for the update."),
       ("First point change line second point", "First point\nSecond point"),
+      ("Point one line change point two", "Point one\nPoint two"),
       ("Here is the plan new paragraph first we test", "Here is the plan\n\nFirst we test"),
       ("Hello team Bolikh new line thanks", "Hello team\nThanks"),
       ("Notes create a bullet point call Harsh", "Notes\n• Call Harsh"),
@@ -53,6 +54,7 @@ GROUPS = [
     ("Symbols",
      "For tags, file names, sums and code.",
      [("use hashtag launch", "use #launch"),
+      ("is hash one six seven done", "is #167 done"),
       ("thanks at the rate Priya", "thanks @Priya"),
       ("my file underscore name", "my file_name"),
       ("either slash or", "either/or"),
@@ -78,7 +80,7 @@ GROUPS = [
      ""),
     ("Automatic clean-up",
      "Bolikh tidies what you say without being asked.",
-     [("I I think the the plan is um good", "I think the plan is good")],
+     [("I I think the the plan is um good", "I think the plan is good.")],
      "Have your own habit words, such as “like” or “you know”? Add them under “Words to leave out” in "
      "Dictionary and Bolikh removes those too. For names and special words Bolikh gets wrong, add what "
      "it wrote and what it should write, also in Dictionary. Every feature in this guide can be "

@@ -3,9 +3,9 @@
 **Private, offline dictation for every app, on macOS, Windows and Linux.**
 Hold a key, speak, let go: your words are typed into whatever text field you're in. Slack, Gmail, VS Code, Word, terminals, anything.
 
-- **100% on-device.** Speech recognition (NVIDIA Parakeet TDT 0.6B v3) runs locally through ONNX Runtime. No account, no cloud, no telemetry. Audio is never written to disk.
+- **100% on-device.** Speech recognition runs locally through ONNX Runtime, with a choice of two models: Cohere Transcribe 2 Nano (the default: best with accents, names and punctuation, 14 languages) or NVIDIA Parakeet TDT 0.6B v3 (25 European languages). No account, no cloud, no telemetry. Audio is never written to disk.
 - **Fast.** ~10 s of speech transcribes in ~0.25 s on an Apple M5 Pro CPU.
-- **Clean output.** Automatic punctuation and capitalisation, filler words and repeated words removed, spoken numbers written as digits (48, ₹50, 3:30 PM, 21st), spoken punctuation, symbols and email addresses, custom dictionary with snippets, and voice commands ("new line", "bullet point", "numbered list", "all caps", "scratch that").
+- **Clean output.** Automatic punctuation and capitalisation, filler words and repeated words removed, spoken numbers written as digits (48, ₹50, 3:30 PM, 21st), spoken punctuation, symbols and email addresses, custom dictionary with snippets, and voice commands ("new line" or "line change", "bullet point", "numbered list", "all caps", "scratch that" or "Bolikh delete that"). A full stop or question mark is added when a dictation ends without one.
 - **Long and hands-free dictation.** Dictations of any length are transcribed (long audio is cut at pauses), silence at the start and end is trimmed, hands-free dictation can stop by itself after a pause, and the speech model can be freed from memory when idle.
 - **Your microphone, your choice.** Pick which microphone to use (macOS and Windows), test it from Settings, and get a clear message when a recording is silent or too quiet.
 - **History you control.** Search and export your dictations, delete old ones automatically, and paste or copy the last dictation again from the tray menu. Lifetime totals are kept as counts only.
@@ -55,7 +55,9 @@ src-tauri/src/
   lib.rs          app core: tray, HUD, commands, record → transcribe → insert pipeline
   hotkey.rs       global push-to-talk state machine (smart / hold / toggle, Esc cancels)
   audio.rs        microphone capture (cpal) + 16 kHz windowed-sinc resampler
-  engine.rs       Parakeet v3 ONNX: verified download from Hugging Face, load, transcribe
+  engine.rs       Speech models: verified download from Hugging Face, load, transcribe
+  cohere.rs       Cohere Transcribe 2 Nano: audio features, encoder and decoder
+  train.rs        Train (hidden for now): word checks and tuning
   text.rs         fillers, repeats, numbers, symbols, dictionary, voice commands (unit-tested)
   insert.rs       clipboard + paste shortcut per OS (incl. Wayland), clipboard restore
   permissions.rs  per-OS permission checks

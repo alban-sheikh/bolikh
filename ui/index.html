@@ -19,6 +19,7 @@
     <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5A6.5 6.5 0 0 1 4 15.5V12a1.5 1.5 0 0 1 3 0v1"/></symbol>
     <symbol id="i-return" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></symbol>
     <symbol id="i-guide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h10a4 4 0 0 1 4 4v10H9a4 4 0 0 1-4-4V5Z"/><path d="M9 10h6M9 14h4"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   </svg>
 
@@ -29,6 +30,7 @@
         <button data-page="home" class="active"><svg><use href="#i-home"/></svg><span>Home</span></button>
         <button data-page="guide"><svg><use href="#i-guide"/></svg><span>Guide</span></button>
         <button data-page="general"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
+        <button data-page="train" hidden><svg><use href="#i-wave"/></svg><span>Train</span></button>
         <button data-page="dictionary"><svg><use href="#i-book"/></svg><span>Dictionary</span></button>
         <button data-page="history"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <button data-page="about"><svg><use href="#i-info"/></svg><span>About</span></button>
@@ -55,6 +57,11 @@
             <i style="height:40px;animation-delay:-.8s"></i><i style="height:56px;animation-delay:-.2s"></i><i style="height:30px;animation-delay:-.6s"></i>
           </div>
         </div>
+        <div class="card model-note" id="model-note" hidden>
+          <div class="grow"><b>A more accurate speech model is available</b><span>Cohere Transcribe 2 Nano is better with accents, names and punctuation. It's a one-time <span id="model-note-size">515</span> MB download, and you can switch back any time in Settings.</span></div>
+          <button class="btn ghost small" id="model-note-later" type="button">Not now</button>
+          <button class="btn primary small" id="model-note-switch" type="button">Switch to Cohere</button>
+        </div>
         <div class="stats">
           <div class="card stat"><b id="st-words">0</b><span>words dictated</span></div>
           <div class="card stat"><b id="st-sessions">0</b><span>dictations</span></div>
@@ -78,9 +85,11 @@
         <p class="ghint">Say the command in the middle of your sentence, without pausing for it.</p>
         <div class="card gtable"><div class="grow ghead"><span>You say</span><span>Bolikh types</span></div>
           <div class="grow"><span class="gsay">Hi Priya new line thanks for the update</span><span class="gout selectable">Hi Priya
-Thanks for the update</span></div>
+Thanks for the update.</span></div>
           <div class="grow"><span class="gsay">First point change line second point</span><span class="gout selectable">First point
 Second point</span></div>
+          <div class="grow"><span class="gsay">Point one line change point two</span><span class="gout selectable">Point one
+Point two</span></div>
           <div class="grow"><span class="gsay">Here is the plan new paragraph first we test</span><span class="gout selectable">Here is the plan
 
 First we test</span></div>
@@ -123,6 +132,7 @@ Thanks</span></div>
         <p class="ghint">For tags, file names, sums and code.</p>
         <div class="card gtable"><div class="grow ghead"><span>You say</span><span>Bolikh types</span></div>
           <div class="grow"><span class="gsay">use hashtag launch</span><span class="gout selectable">use #launch</span></div>
+          <div class="grow"><span class="gsay">is hash one six seven done</span><span class="gout selectable">is #167 done</span></div>
           <div class="grow"><span class="gsay">thanks at the rate Priya</span><span class="gout selectable">thanks @Priya</span></div>
           <div class="grow"><span class="gsay">my file underscore name</span><span class="gout selectable">my file_name</span></div>
           <div class="grow"><span class="gsay">either slash or</span><span class="gout selectable">either/or</span></div>
@@ -153,7 +163,7 @@ Thanks</span></div>
         <h2>Automatic clean-up</h2>
         <p class="ghint">Bolikh tidies what you say without being asked.</p>
         <div class="card gtable"><div class="grow ghead"><span>You say</span><span>Bolikh types</span></div>
-          <div class="grow"><span class="gsay">I I think the the plan is um good</span><span class="gout selectable">I think the plan is good</span></div>
+          <div class="grow"><span class="gsay">I I think the the plan is um good</span><span class="gout selectable">I think the plan is good.</span></div>
         </div>
         <p class="gnote">Have your own habit words, such as “like” or “you know”? Add them under “Words to leave out” in Dictionary and Bolikh removes those too. For names and special words Bolikh gets wrong, add what it wrote and what it should write, also in Dictionary. Every feature in this guide can be switched off in Settings.</p>
 <!--GUIDE-END-->
@@ -163,6 +173,10 @@ Thanks</span></div>
       <section class="page" id="page-general">
         <h1>Settings</h1>
         <p class="sub">Choose how you trigger dictation and what gets typed.</p>
+        <h2>Speech model</h2>
+        <div class="card rows">
+          <div class="row"><div class="label"><b>Model</b><span id="model-help"></span></div><select id="model-kind"><option value="cohere">Cohere Transcribe 2 Nano (default)</option><option value="parakeet">Parakeet</option></select></div>
+        </div>
         <h2>Shortcut</h2>
         <div class="card rows">
           <div class="row"><div class="label"><b>Dictation key</b><span>A modifier key you rarely use on its own.</span></div><select id="trigger"></select></div>
@@ -185,7 +199,7 @@ Thanks</span></div>
           <div class="row"><div class="label"><b>Write numbers as digits</b><span>"forty eight" becomes 48, "fifty rupees" ₹50, "three thirty pm" 3:30 PM, "twenty first" 21st. English only; "one" to "ten" on their own stay as words.</span></div><label class="switch"><input type="checkbox" data-key="numbersAsDigits"><i></i></label></div>
           <div class="row"><div class="label"><b>Remove repeated words</b><span>"the the plan" becomes "the plan".</span></div><label class="switch"><input type="checkbox" data-key="removeRepeats"><i></i></label></div>
           <div class="row"><div class="label"><b>Spoken symbols and addresses</b><span>Say "comma", "question mark", "open bracket", "hashtag", "slash" or "john at gmail dot com" and the symbol is typed.</span></div><label class="switch"><input type="checkbox" data-key="spokenSymbols"><i></i></label></div>
-          <div class="row"><div class="label"><b>Voice commands</b><span>"new line" or "change line", "new paragraph", "bullet point", "numbered list" then "next item", "all caps" before a word, "tab key", and "scratch that" or "Bolikh delete that" to delete what you just dictated.</span></div><label class="switch"><input type="checkbox" data-key="voiceCommands"><i></i></label></div>
+          <div class="row"><div class="label"><b>Voice commands</b><span>"new line" (or "next line", "change line", "line change", "start a new line", "line break"), "new paragraph" (or "next paragraph", "paragraph change", "paragraph break"), "bullet point", "numbered list" then "next item", "all caps" before a word, "tab key", and "scratch that" or "Bolikh delete that" to delete what you just dictated.</span></div><label class="switch"><input type="checkbox" data-key="voiceCommands"><i></i></label></div>
           <div class="row"><div class="label"><b>Commands need a lead word</b><span>Line, paragraph, bullet and list commands only count when you say "Bolikh", "create", "insert" or "add" first, as in "Bolikh new line", and "scratch that" only counts as "Bolikh scratch that". Switch this on to write words like "new line" as ordinary text.</span></div><label class="switch"><input type="checkbox" data-key="commandLeadWord"><i></i></label></div>
           <div class="row"><div class="label"><b>Add a space after each dictation</b><span>So consecutive dictations flow naturally.</span></div><label class="switch"><input type="checkbox" data-key="addTrailingSpace"><i></i></label></div>
           <div class="row linux-only"><div class="label"><b>Paste shortcut</b><span>Terminals paste with Ctrl+Shift+V. Automatic picks it when a terminal is focused; choose it yourself if text doesn't appear in your terminal.</span></div><select id="linux-paste"><option value="auto">Automatic</option><option value="ctrlV">Ctrl+V</option><option value="ctrlShiftV">Ctrl+Shift+V</option></select></div>
@@ -202,6 +216,75 @@ Thanks</span></div>
         </div>
         <h2>Status</h2>
         <div class="card rows" id="status-rows"></div>
+      </section>
+
+      <!-- Train (optional) -->
+      <section class="page" id="page-train">
+        <div class="tstep" data-step="home">
+          <h1>Train Bolikh</h1>
+          <p class="sub">Optional. Tell Bolikh the names and words you use, then read a few sentences so it learns how you say them. While you dictate, Bolikh listens for these words, so they come out right even when your accent makes them sound different. Everything stays on this computer.</p>
+          <p class="ghint t-gap t-err" id="t-model-note" hidden>Training and word listening work with the Parakeet speech model. You're using Cohere Transcribe 2 Nano; switch in Settings → Speech model to train.</p>
+          <div class="card t-hero">
+            <div class="t-steps">
+              <div><span class="n">1</span><b>Your words</b><span>Names and terms you say often.</span></div>
+              <div><span class="n">2</span><b>Read 10 sentences</b><span>About 3 minutes, out loud.</span></div>
+              <div><span class="n">3</span><b>See the difference</b><span>Before and after, in your voice.</span></div>
+            </div>
+            <div class="t-cta"><button class="btn primary" type="button" data-go="words">Start training</button><span class="t-muted" id="t-last">Not trained yet</span></div>
+          </div>
+          <h2>Words Bolikh listens for</h2>
+          <div class="card add-row one">
+            <input type="text" id="my-word" placeholder="Add a name or word, e.g. Sankalp" autocomplete="off" spellcheck="false" />
+            <button class="btn primary small" id="my-word-add" type="button">Add</button>
+          </div>
+          <div class="chips-list" id="my-words"></div>
+          <p class="ghint t-gap" id="my-words-note"></p>
+          <h2>Keep learning</h2>
+          <div class="card rows">
+            <div class="row"><div class="label"><b>Learn from my corrections</b><span>Adds a Fix button in History. When you correct a name there, Bolikh offers to listen for it from now on.</span></div><label class="switch"><input type="checkbox" data-key="learnFromCorrections"><i></i></label></div>
+          </div>
+        </div>
+
+        <div class="tstep" data-step="words" hidden>
+          <div class="t-top"><button class="btn ghost small" type="button" data-go="home">← Back</button><span class="t-muted">Step 1 of 3</span></div>
+          <h1>Your words</h1>
+          <p class="sub">Add the names, places and terms Bolikh gets wrong for you, such as people you work with. You'll read each one in two sentences.</p>
+          <div class="card add-row one">
+            <input type="text" id="t-word" placeholder="A name or word, e.g. Khargone" autocomplete="off" spellcheck="false" />
+            <button class="btn primary small" id="t-word-add" type="button">Add</button>
+          </div>
+          <div class="chips-list" id="t-words"></div>
+          <p class="ghint t-gap" id="t-word-note"></p>
+          <div class="t-foot"><button class="btn primary" type="button" id="t-continue">Continue</button></div>
+        </div>
+
+        <div class="tstep" data-step="read" hidden>
+          <div class="t-top"><button class="btn ghost small" type="button" data-go="home">Stop training</button><span class="t-muted">Step 2 of 3 · Sentence <b id="t-n">1</b> of <span id="t-total">10</span></span></div>
+          <div class="progress t-prog"><i id="t-bar"></i></div>
+          <p class="t-label">Read this out loud, the way you normally talk</p>
+          <div class="card t-sentence" id="t-text"></div>
+          <div class="t-rec">
+            <button class="t-mic" id="t-mic" type="button" title="Record"><svg><use href="#i-mic"/></svg></button>
+            <span id="t-hint"></span>
+          </div>
+          <div class="card t-heard" id="t-heard" hidden>
+            <span class="t-label">Bolikh heard, before training</span>
+            <div id="t-out"></div>
+          </div>
+          <div class="t-foot"><button class="btn ghost" type="button" id="t-again" hidden>Read again</button><button class="btn primary" type="button" id="t-next" disabled>Next sentence</button></div>
+        </div>
+
+        <div class="tstep" data-step="done" hidden>
+          <div class="t-top"><span></span><span class="t-muted">Step 3 of 3</span></div>
+          <h1 id="t-done-title">Tuning to your voice…</h1>
+          <p class="sub" id="t-done-sub">Trying your sentences again while listening for your words.</p>
+          <div class="t-score" id="t-score" hidden>
+            <div class="card"><span class="t-label">Before</span><b id="t-before"></b></div>
+            <div class="card"><span class="t-label">After training</span><b id="t-after"></b></div>
+          </div>
+          <div class="card list" id="t-examples" hidden></div>
+          <div class="t-foot"><button class="btn ghost" type="button" data-go="home">Discard</button><button class="btn primary" type="button" id="t-save" disabled>Save</button></div>
+        </div>
       </section>
 
       <!-- Dictionary -->
@@ -243,8 +326,9 @@ Thanks</span></div>
           <p>Private, offline dictation for every app.<br />Speech recognition runs entirely on this computer.</p>
           <div class="update"><button class="btn small" id="update-check" type="button">Check for updates</button><span id="update-note">Checks only when you click. Contacts github.com.</span><button class="btn small primary" id="update-get" type="button" hidden>Download</button></div>
           <div class="legal" style="margin-top:22px">
-            Speech model: NVIDIA Parakeet TDT 0.6B v3, licensed CC-BY-4.0<br />
-            ONNX export by istupakov · Runtime: ONNX Runtime (MIT) · transcribe-rs (MIT)<br />
+            Speech models: Cohere Transcribe 2 Nano (Apache-2.0), ONNX export by investguy ·
+            NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), ONNX export by istupakov<br />
+            Runtime: ONNX Runtime (MIT) · transcribe-rs (MIT)<br />
             Built with Tauri (MIT/Apache-2.0)
           </div>
         </div>

@@ -1,6 +1,6 @@
 [package]
 name = "aazad-voice"
-version = "0.3.4"
+version = "0.4.0"
 description = "Private, offline dictation for every app"
 edition = "2021"
 license = "GPL-3.0-only"
@@ -34,9 +34,21 @@ arboard = { version = "3", features = ["wayland-data-control"] }
 transcribe-rs = { version = "0.3.12", features = ["onnx"] }
 # transcribe-rs 0.3.12 is built against this exact ort API.
 ort = { version = "=2.0.0-rc.12", default-features = false }
+# Cohere Transcribe 2 Nano (optional second model): features and decoding done here.
+ndarray = "0.17"
+rustfft = "6"
+sys-locale = "0.3"
+
+[features]
+# Local test builds only: keep dictation audio to compare speech models. Never enabled in releases.
+keep-audio = []
 
 [profile.release]
 codegen-units = 1
 lto = "thin"
 opt-level = 3
 strip = true
+
+# Patched for word biasing ("Train Bolikh"); see vendor/transcribe-rs/Cargo.toml.
+[patch.crates-io]
+transcribe-rs = { path = "vendor/transcribe-rs" }

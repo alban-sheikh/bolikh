@@ -80,6 +80,14 @@ impl History {
         removed
     }
 
+    /// Replaces the text of the dictation made at `ts` (a correction from History).
+    pub fn update(&mut self, ts: i64, text: String) {
+        if let Some(item) = self.items.iter_mut().find(|i| i.ts == ts) {
+            item.text = text;
+            self.persist();
+        }
+    }
+
     pub fn clear(&mut self) {
         self.items.clear();
         self.persist();

@@ -4,6 +4,7 @@
 //! clean-up (fillers, dictionary, voice commands) → paste into the focused app.
 
 mod audio;
+mod cohere;
 mod engine;
 mod history;
 mod hotkey;
@@ -11,6 +12,9 @@ mod insert;
 mod permissions;
 mod settings;
 mod text;
+mod train;
+#[cfg(test)]
+mod words_tests;
 
 use engine::{Engine, ModelState};
 use serde::Serialize;
@@ -60,6 +64,7 @@ struct Tray {
 
 pub struct Core {
     app: AppHandle,
+    models_root: PathBuf,
     settings_path: PathBuf,
     settings: RwLock<Settings>,
     model: Mutex<ModelState>,
@@ -79,6 +84,10 @@ pub struct Core {
     last_used: Mutex<Instant>,
     /// True while the model is out of memory because the app was idle (it is still on disk).
     asleep: std::sync::atomic::AtomicBool,
+    /// True while the Train page is recording a sentence; the dictation key is ignored meanwhile.
+    training: std::sync::atomic::AtomicBool,
+    /// Sentences read in the current training session, encoded once. Memory only, never saved.
+    train_clips: Mutex<Vec<(String, Vec<transcribe_rs::onnx::parakeet::Encoded>)>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -108,6 +117,9 @@ struct AppStatus {
     autostart: bool,
     version: String,
     model_size_mb: u64,
+    /// Whether the optional Cohere model is already on disk, and its download size.
+    cohere_downloaded: bool,
+    cohere_size_mb: u64,
 }
 
 impl Core {
@@ -130,7 +142,9 @@ impl Core {
             triggers: triggers.into_iter().map(|t| TriggerOption { id: t, label: t.label() }).collect(),
             autostart: self.app.autolaunch().is_enabled().unwrap_or(false),
             version: self.app.package_info().version.to_string(),
-            model_size_mb: engine::total_download_bytes() / 1_000_000,
+            model_size_mb: engine::total_download_bytes(self.engine.kind()) / 1_000_000,
+            cohere_downloaded: engine::downloaded(&self.models_root, settings::ModelKind::Cohere),
+            cohere_size_mb: engine::total_download_bytes(settings::ModelKind::Cohere) / 1_000_000,
         }
     }
 
@@ -217,6 +231,9 @@ impl Core {
     // ---------- Dictation ----------
 
     fn start_recording(&self, hands_free: bool) {
+        if self.training.load(Ordering::SeqCst) {
+            return;
+        }
         {
             let s = self.session.lock().unwrap();
             if s.recording {
@@ -295,6 +312,10 @@ impl Core {
                 }
             };
             let settings = core.settings();
+            // Local test builds only (cargo feature "keep-audio", never in releases): keep the
+            // dictation's sound so the speech models can be compared on the user's real voice.
+            #[cfg(feature = "keep-audio")]
+            keep_test_audio(&core.models_root, speech, &raw, settings.model);
             if settings.voice_commands && text::is_scratch_only(&raw, settings.command_lead_word) {
                 core.scratch_last();
                 return;
@@ -442,9 +463,12 @@ impl Core {
         } else {
             self.model_message()
         };
-        if let Some(t) = &*self.tray.lock().unwrap() {
-            let _ = t.status.set_text(status);
-            let _ = t.toggle.set_text(if recording { "Stop dictation" } else { "Start dictation (hands-free)" });
+        // Copy the menu items out before changing them: from a background thread, set_text waits
+        // for the main thread, which may itself be waiting for this lock (a freeze when switching models).
+        let items = self.tray.lock().unwrap().as_ref().map(|t| (t.status.clone(), t.toggle.clone()));
+        if let Some((status_item, toggle)) = items {
+            let _ = status_item.set_text(status);
+            let _ = toggle.set_text(if recording { "Stop dictation" } else { "Start dictation (hands-free)" });
         }
     }
 }
@@ -595,6 +619,18 @@ fn get_status(core: CoreState) -> AppStatus {
 
 #[tauri::command]
 fn save_settings(core: CoreState, settings: Settings) {
+    core.engine.set_words(listen_words(&settings));
+    // A different speech model was picked: drop the old one, then download (first time) and load
+    // the new one, off the main thread so the window never waits for a model that is still loading.
+    if core.engine.kind() != settings.model {
+        let (c, kind) = (core.inner().clone(), settings.model);
+        std::thread::spawn(move || {
+            if c.engine.set_kind(kind) {
+                c.set_model_state(ModelState::NotLoaded);
+                c.prepare_model();
+            }
+        });
+    }
     *core.settings.write().unwrap() = settings.clone();
     settings.save(&core.settings_path);
     if core.history.lock().unwrap().prune(settings.history_days, now_ms()) {
@@ -756,6 +792,157 @@ async fn test_microphone(core: tauri::State<'_, Arc<Core>>) -> Result<f32, Strin
     .map_err(|e| e.to_string())?
 }
 
+// ---------- Training ----------
+
+/// Starts recording one training sentence. Nothing is typed; `train_stop` returns the text.
+#[tauri::command]
+async fn train_start(core: tauri::State<'_, Arc<Core>>) -> Result<(), String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if core.session.lock().unwrap().recording {
+            return Err("Dictation in progress".to_string());
+        }
+        if !core.engine.is_ready() && !core.asleep.load(Ordering::SeqCst) {
+            return Err(core.model_message());
+        }
+        if core.training.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let waker = core.clone();
+        std::thread::spawn(move || waker.wake_model());
+        core.recorder.start(&core.settings().microphone).inspect_err(|_| core.training.store(false, Ordering::SeqCst))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Stops the training recording and returns what the model heard with plain decoding, so the
+/// user sees how Bolikh hears them before training. The sentence is kept in memory for tuning.
+#[tauri::command]
+async fn train_stop(core: tauri::State<'_, Arc<Core>>, meant: String) -> Result<String, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !core.training.swap(false, Ordering::SeqCst) {
+            return Err("Not recording".to_string());
+        }
+        let (samples, rate) = core.recorder.stop();
+        if samples.len() < rate as usize / 2 {
+            return Err("That was too short. Click the microphone, read the whole sentence, then click again.".into());
+        }
+        if audio::peak(&samples) < SILENT_PEAK {
+            return Err("No sound from the microphone".into());
+        }
+        let audio16k = audio::resample_to_16k(&samples, rate);
+        core.wake_model();
+        *core.last_used.lock().unwrap() = Instant::now();
+        let encoded = core.engine.encode_16k(audio::trim_silence(&audio16k))?;
+        let heard = core.engine.decode(&encoded, None)?;
+        let mut clips = core.train_clips.lock().unwrap();
+        clips.retain(|(m, _)| m != &meant);
+        clips.push((meant, encoded));
+        Ok(text::remove_fillers(&heard).trim().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Forgets the sentences of an earlier training session.
+#[tauri::command]
+fn train_reset(core: CoreState) {
+    core.train_clips.lock().unwrap().clear();
+}
+
+/// Tries several strengths on the sentences just read and picks the one that gets the user's
+/// words right most often without changing the sentences that don't contain them.
+#[tauri::command]
+async fn train_tune(core: tauri::State<'_, Arc<Core>>, words: Vec<String>) -> Result<train::Tuning, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let clips = core.train_clips.lock().unwrap();
+        let mut runs = Vec::new();
+        for (meant, encoded) in clips.iter() {
+            let before = core.engine.decode(encoded, None)?;
+            let mut after = Vec::new();
+            for &s in train::STRENGTHS {
+                after.push(core.engine.decode(encoded, engine::Words::new(&words, s).as_ref())?);
+            }
+            runs.push(train::Run { meant: meant.clone(), before, after });
+        }
+        Ok(train::tune(&runs, &words))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn train_cancel(core: CoreState) {
+    if core.training.swap(false, Ordering::SeqCst) {
+        let _ = core.recorder.stop();
+    }
+}
+
+/// Compares the sentence as meant with what was heard, and suggests safe Dictionary fixes.
+#[tauri::command]
+fn train_check(meant: String, heard: String) -> train::Check {
+    train::check(&meant, &heard)
+}
+
+/// What the decoder listens for: the user's words and, once there are some, the spoken
+/// commands that start with the app's name. Fast speech often loses a word of those
+/// ("Bolikh scratch that" heard as "boli that"); plain "scratch that" is left out so an
+/// ordinary sentence can never be pushed into deleting text.
+fn listen_words(s: &Settings) -> Option<engine::Words> {
+    if s.words.is_empty() {
+        return None;
+    }
+    let mut words = s.words.clone();
+    if s.voice_commands {
+        words.extend(["Bolikh scratch that", "Bolikh delete that", "Bolikh new line", "Bolikh new paragraph"].map(String::from));
+    }
+    engine::Words::new(&words, s.word_strength)
+}
+
+/// Everyday words make poor words to listen for.
+#[tauri::command]
+fn train_is_everyday(word: String) -> bool {
+    train::is_everyday(&word)
+}
+
+/// A dictation corrected in History.
+#[tauri::command]
+fn update_history(core: CoreState, ts: i64, text: String) {
+    // No "history" event: the page already shows the new text, and a reload would drop
+    // the "Always write…?" questions it is about to show.
+    core.history.lock().unwrap().update(ts, text);
+}
+
+/// Writes `<app data>/test-audio/<time>.wav` (16 kHz mono) and a .txt with the model and its text.
+#[cfg(feature = "keep-audio")]
+fn keep_test_audio(models_root: &std::path::Path, speech: &[f32], raw: &str, model: settings::ModelKind) {
+    let Some(dir) = models_root.parent().map(|d| d.join("test-audio")) else { return };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let name = now_ms().to_string();
+    let data: Vec<u8> = speech.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+    let mut wav = Vec::with_capacity(44 + data.len());
+    wav.extend(b"RIFF");
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(16_000u32.to_le_bytes());
+    wav.extend(32_000u32.to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    let _ = std::fs::write(dir.join(format!("{name}.wav")), wav);
+    let _ = std::fs::write(dir.join(format!("{name}.txt")), format!("{model:?}\n{raw}\n"));
+}
+
 /// Linux display-stack workarounds; must run before GTK/WebKit initialise.
 #[cfg(target_os = "linux")]
 fn linux_env_fixes() {
@@ -795,7 +982,15 @@ pub fn run() {
             list_microphones,
             get_totals,
             export_history,
-            check_update
+            check_update,
+            train_start,
+            train_stop,
+            train_cancel,
+            train_check,
+            train_reset,
+            train_is_everyday,
+            train_tune,
+            update_history
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -832,7 +1027,12 @@ pub fn run() {
                 settings_path,
                 settings: RwLock::new(settings.clone()),
                 model: Mutex::new(ModelState::NotLoaded),
-                engine: Engine::new(data_dir.join("models")),
+                models_root: data_dir.join("models"),
+                engine: {
+                    let e = Engine::new(data_dir.join("models"), settings.model);
+                    e.set_words(listen_words(&settings));
+                    e
+                },
                 recorder,
                 session: Mutex::new(Session::default()),
                 history: Mutex::new(history::History::load(data_dir.join("history.json"))),
@@ -844,6 +1044,8 @@ pub fn run() {
                 voice,
                 last_used: Mutex::new(Instant::now()),
                 asleep: std::sync::atomic::AtomicBool::new(false),
+                training: std::sync::atomic::AtomicBool::new(false),
+                train_clips: Mutex::new(Vec::new()),
             });
             app.manage(core.clone());
             core.clone().watch_for_idle();

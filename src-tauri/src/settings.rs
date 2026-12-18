@@ -67,6 +67,23 @@ pub enum LinuxPaste {
     CtrlShiftV,
 }
 
+/// Which speech model turns voice into text.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelKind {
+    /// NVIDIA Parakeet TDT 0.6B v3: fast, 25 European languages. Needed for Train.
+    Parakeet,
+    /// Cohere Transcribe 2 Nano: 14 languages, better with accents and names. The default.
+    #[default]
+    Cohere,
+}
+
+impl ModelKind {
+    fn earlier_installs() -> Self {
+        ModelKind::Parakeet
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Replacement {
     pub from: String,
@@ -78,6 +95,10 @@ pub struct Replacement {
 pub struct Settings {
     pub trigger: Trigger,
     pub mode: Mode,
+    /// New installs start on Cohere; settings saved before this field existed keep Parakeet, so
+    /// an update never starts a surprise download.
+    #[serde(default = "ModelKind::earlier_installs")]
+    pub model: ModelKind,
     pub play_sounds: bool,
     pub add_trailing_space: bool,
     pub restore_clipboard: bool,
@@ -103,6 +124,16 @@ pub struct Settings {
     pub replacements: Vec<Replacement>,
     /// Words and phrases the user never wants typed (their own filler words).
     pub remove_words: Vec<String>,
+    /// History shows a Fix button, and corrections there can become Dictionary entries.
+    pub learn_from_corrections: bool,
+    /// The one-time Home note about the Cohere model was dismissed (or the model was changed).
+    pub model_note_seen: bool,
+    /// Names and terms the decoder listens for (Train). Empty = plain decoding, as before.
+    pub words: Vec<String>,
+    /// How strongly to lean towards those words, tuned by Train to the user's voice.
+    pub word_strength: f32,
+    /// When training was last completed, Unix time in milliseconds. 0 = never.
+    pub trained_at: i64,
     pub onboarded: bool,
 }
 
@@ -111,6 +142,7 @@ impl Default for Settings {
         Self {
             trigger: Trigger::platform_default(),
             mode: Mode::Smart,
+            model: ModelKind::Cohere,
             play_sounds: true,
             add_trailing_space: true,
             restore_clipboard: true,
@@ -129,6 +161,11 @@ impl Default for Settings {
             idle_unload_minutes: 0,
             replacements: Vec::new(),
             remove_words: Vec::new(),
+            learn_from_corrections: false,
+            model_note_seen: false,
+            words: Vec::new(),
+            word_strength: 1.0,
+            trained_at: 0,
             onboarded: false,
         }
     }
@@ -149,5 +186,18 @@ impl Settings {
         if let Ok(json) = serde_json::to_string_pretty(self) {
             let _ = std::fs::write(path, json);
         }
+    }
+}
+
+#[cfg(test)]
+mod model_default_tests {
+    use super::*;
+    #[test]
+    fn new_installs_get_cohere_and_updates_keep_parakeet() {
+        assert_eq!(Settings::default().model, ModelKind::Cohere);
+        let old: Settings = serde_json::from_str(r#"{"playSounds": true}"#).unwrap();
+        assert_eq!(old.model, ModelKind::Parakeet);
+        let chosen: Settings = serde_json::from_str(r#"{"model": "cohere"}"#).unwrap();
+        assert_eq!(chosen.model, ModelKind::Cohere);
     }
 }

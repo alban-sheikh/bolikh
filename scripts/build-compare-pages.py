@@ -36,7 +36,7 @@ APPS = {
               "You use Linux, which Wispr Flow doesn’t support.",
               "You want to read the source code of the app that listens to your microphone."],
         theirs=["You want dictation on your phone as well. Bolikh is for computers only.",
-                "You speak a language outside Bolikh’s 25, such as Hindi. Wispr Flow lists more than 100.",
+                "You speak a language outside Bolikh’s 30, such as Hindi. Wispr Flow lists more than 100.",
                 "You want AI to rewrite and polish what you said, not only tidy it.",
                 "You need team features such as shared dictionaries and admin controls."],
         faq=[("Is there a free alternative to Wispr Flow?",
@@ -45,39 +45,39 @@ APPS = {
              ("Does Wispr Flow work offline?",
               "Wispr Flow’s own help pages say transcription needs an internet connection, because speech is "
               "processed on its servers. Bolikh works offline after a one-time download of its speech model "
-              "(about 670 MB)."),
+              "(about 519 MB)."),
              ("What will I miss if I switch from Wispr Flow to Bolikh?",
-              "Phone apps, AI rewriting, team features and languages outside Bolikh’s 25 European ones. Bolikh "
+              "Phone apps, AI rewriting, team features and languages outside Bolikh’s 30. Bolikh "
               "keeps to one job: typing what you say, cleaned up, in any app.")],
     ),
     "superwhisper": dict(
         name="Superwhisper", file="superwhisper-alternative.html", src="https://superwhisper.com/docs/billing/plans",
         title="Free Superwhisper alternative for Mac, Windows, Linux | Bolikh",
         desc="Bolikh is a free, open-source alternative to Superwhisper. Offline dictation in any app on Mac, "
-             "Windows and Linux, with the Parakeet speech model included at no cost.",
+             "Windows and Linux, with two speech models included at no cost.",
         h1="A free Superwhisper alternative, with Linux included.",
         lead="Superwhisper and Bolikh can both turn speech into text on your own device. Superwhisper gives you "
              "many models and AI modes, and keeps the more advanced ones for its paid plan. Bolikh does less on "
-             "purpose: one good speech model, text clean-up built in, everything free.",
+             "purpose: two good speech models, text clean-up built in, everything free.",
         cells=["Free with local Whisper models. Pro is $8.49 a month, $84.99 a year or $249.99 once",
                "Mac, Windows, iPhone, Android", "On your device with local models; cloud models in Pro",
                "Yes, with local models", "Closed", "Yes, in Pro"],
         ours=["You want the Parakeet speech model without paying. In Superwhisper it is part of Pro; in Bolikh "
-              "it is the only model and it is free.",
+              "it is free, next to the default Cohere Transcribe model.",
               "You use Linux, which Superwhisper doesn’t support.",
               "You want something with nothing to configure: install, hold a key, speak.",
               "You prefer open-source software."],
         theirs=["You want dictation on your phone as well.",
                 "You want AI modes that turn rough speech into an email, a summary or a different tone.",
                 "You want to choose between several speech models, including cloud ones.",
-                "You speak a language outside Bolikh’s 25. Whisper models cover more."],
+                "You speak a language outside Bolikh’s 30. Whisper models cover more."],
         faq=[("Is there a free alternative to Superwhisper?",
               "Yes. Bolikh is completely free and open source. Superwhisper also has a free plan with local "
               "Whisper models; its Parakeet model, cloud models and AI modes need Pro."),
              ("Does Bolikh run on Linux?",
               "Yes. Bolikh has installers for Ubuntu, Debian and Fedora, and works on X11 and Wayland."),
              ("What will I miss if I switch from Superwhisper to Bolikh?",
-              "Phone apps, AI modes, a choice of models and meeting recording. Bolikh only does live dictation.")],
+              "Phone apps, AI modes, a wide choice of models and meeting recording. Bolikh only does live dictation.")],
     ),
     "macwhisper": dict(
         name="MacWhisper", file="macwhisper-alternative.html", src="https://goodsnooze.gumroad.com/l/macwhisper",
@@ -140,7 +140,7 @@ APPS = {
         h1="Bolikh and Handy: two free, offline dictation apps.",
         lead="Handy is the closest app to Bolikh. Both are free, open source, run on Mac, Windows and Linux, and "
              "turn speech into text on your own computer. They differ in what happens around the speech model: "
-             "Handy gives you a choice of models and stays minimal; Bolikh has one model and puts its effort "
+             "Handy gives you a wide choice of models and stays minimal; Bolikh offers two and puts its effort "
              "into the text you get back.",
         cells=["Free", "Mac, Windows, Linux", "On your computer", "Yes", "Open (MIT)",
                "Optional: you can connect an AI model"],
@@ -148,13 +148,13 @@ APPS = {
               "commands such as “new line”, “bullet point” and “scratch that”.",
               "You want your own list of words to fix and words to leave out, inside the app.",
               "You want a built-in guide that shows everything you can say."],
-        theirs=["You speak a language outside Bolikh’s 25. Handy can run Whisper models, which cover more "
+        theirs=["You speak a language outside Bolikh’s 30. Handy can run Whisper models, which cover more "
                 "languages, including Hindi.",
                 "You want to choose your speech model, or use your graphics card to speed it up.",
                 "You want to pass the text through an AI model before it is typed.",
                 "You want to control the app from the command line."],
         faq=[("Do Bolikh and Handy use the same speech model?",
-              "Both can use NVIDIA’s Parakeet V3. In Bolikh it is the only model. Handy also offers several "
+              "Both can use NVIDIA’s Parakeet V3. Bolikh’s default is Cohere Transcribe 2 Nano, with Parakeet as a second choice. Handy also offers several "
               "Whisper models."),
              ("Which one should I pick?",
               "If you want to choose models or need a language Bolikh doesn’t have, pick Handy. If you want "
@@ -168,7 +168,7 @@ ORDER = ["wispr-flow", "superwhisper", "macwhisper", "voiceink", "handy"]
 
 HUB_FAQ = [
     ("Is Bolikh built on Whisper?",
-     "No. Bolikh uses NVIDIA’s Parakeet TDT 0.6B v3 speech model, which runs on your own computer. Whisper is a "
+     "No. Bolikh’s default speech model is Cohere Transcribe 2 Nano, and NVIDIA’s Parakeet TDT 0.6B v3 is included as a second choice. Both run on your own computer. Whisper is a "
      "different speech model, made by OpenAI. Several apps with “whisper” in their name are built on it."),
     ("Which of these dictation apps are free?",
      "Bolikh and Handy are free with nothing held back. Superwhisper, Wispr Flow and MacWhisper have free plans "
@@ -324,7 +324,7 @@ def hub():
       <h2 class="sfh">Where Bolikh stands</h2>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 32px">
         <div style="display:grid;gap:6px"><h3 style="font-weight:600;font-size:1.08rem">What it does well</h3><p class="muted">It is free with no limits, open source, works offline, and is the same app on Mac, Windows and Linux. The text comes out tidy: no “um”, numbers as digits, and commands such as “new line” and “scratch that”.</p></div>
-        <div style="display:grid;gap:6px"><h3 style="font-weight:600;font-size:1.08rem">What it doesn’t do</h3><p class="muted">No phone app, no AI rewriting, no transcribing of audio files, and no Hindi or other languages outside its 25 European ones. Intel Macs aren’t supported yet. If you need one of these, an app in the table will suit you better.</p></div>
+        <div style="display:grid;gap:6px"><h3 style="font-weight:600;font-size:1.08rem">What it doesn’t do</h3><p class="muted">No phone app, no AI rewriting, no transcribing of audio files, and no Hindi or other languages beyond its 30. Intel Macs aren’t supported yet. If you need one of these, an app in the table will suit you better.</p></div>
       </div>
     </div>
     <div style="display:grid;gap:20px">

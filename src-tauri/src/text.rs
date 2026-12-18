@@ -319,7 +319,7 @@ const COMMAND_PHRASES: [(&str, &str); 4] = [
 
 /// How the model writes the app's name when it is said aloud. "Bowling" and "bollocks" are real
 /// words, so they only count as the name right before a command.
-const NAME_HEARD: &str = r"bow?ll?i(?:kh?|ck?|g|ch|que)|boleek|boling|polikh?";
+const NAME_HEARD: &str = r"bow?ll?i(?:kh?|ck?|g|ch|que)|boleek|boling|polikh?|polic|bornik";
 
 /// A word said before a command to mark it as one: "Bolikh new line", "create a new line",
 /// "insert a bullet point". May be followed by "a" or "the".
@@ -1350,13 +1350,17 @@ mod tests {
     #[ignore]
     fn cleanup_on_comparison() {
         let Ok(path) = std::env::var("BOLIKH_TSV") else { return };
-        let s = Settings { add_trailing_space: false, ..Default::default() };
+        let mut s: Settings = std::env::var("BOLIKH_SETTINGS")
+            .ok()
+            .and_then(|f| serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok())
+            .unwrap_or_default();
+        s.add_trailing_space = false;
         for line in std::fs::read_to_string(path).unwrap().lines().skip(1) {
             let cols: Vec<&str> = line.split('\t').collect();
             let raw = cols.get(4).copied().unwrap_or("");
             let out = process(raw, &s);
             if out != raw {
-                println!("{}\n  raw: {raw}\n  out: {out}", cols[0]);
+                println!("{}\n  raw: {raw}\n  out: {out:?}", cols[0]);
             }
         }
     }
@@ -1390,6 +1394,8 @@ mod tests {
         for said in ["new paragraph", "next paragraph", "change paragraph", "paragraph change", "start a new paragraph", "paragraph break", "go to next paragraph"] {
             assert_eq!(process(&format!("Point one. Bolikh {said}. Point two."), &lead), "Point one.\n\nPoint two.", "{said}");
         }
+        assert_eq!(process("Bornik New Line.", &lead), "\n");
+        assert_eq!(process("Polic New Line.", &lead), "\n");
         // Without "Bolikh" these stay as words when the lead word is needed.
         assert_eq!(process("We start a new line of products.", &lead), "We start a new line of products.");
         assert_eq!(process("Is there a line break in the file?", &lead), "Is there a line break in the file?");

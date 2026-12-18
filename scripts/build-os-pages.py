@@ -29,7 +29,7 @@ PAGES = {
             ("One key, any app", "Hold Right Option to talk and release to type. It works in any app where you can "
              "type, and you can change the key or switch to press-once-to-start in Settings."),
             ("Runs on your Mac’s own chip", "The speech model runs locally on Apple Silicon. After the one-time "
-             "model download (about 670 MB) you can dictate on a plane or with Wi-Fi off."),
+             "model download (about 515 MB) you can dictate on a plane or with Wi-Fi off."),
             ("Text that reads as written", "Bolikh removes “um” and “uh”, adds punctuation, writes numbers as "
              "digits and understands commands such as “new line” and “bullet point”."),
             ("Lives in the menu bar", "No window to manage. Bolikh waits in the menu bar and shows a small "
@@ -55,7 +55,7 @@ PAGES = {
             ("One key, any app", "Hold Right Ctrl to talk and release to type. It works in any app where you can "
              "type, and you can change the key or switch to press-once-to-start in Settings."),
             ("No account, no internet", "There is nothing to sign in to. After the one-time speech model download "
-             "(about 670 MB), dictation keeps working with the network switched off."),
+             "(about 515 MB), dictation keeps working with the network switched off."),
             ("Text that reads as written", "Bolikh removes “um” and “uh”, adds punctuation, writes numbers as "
              "digits and understands commands such as “new line” and “bullet point”."),
             ("Installs for you only", "The installer doesn’t ask for administrator rights, so it also works on a "

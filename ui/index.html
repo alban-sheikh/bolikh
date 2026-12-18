@@ -30,7 +30,7 @@
         <button data-page="home" class="active"><svg><use href="#i-home"/></svg><span>Home</span></button>
         <button data-page="guide"><svg><use href="#i-guide"/></svg><span>Guide</span></button>
         <button data-page="general"><svg><use href="#i-sliders"/></svg><span>Settings</span></button>
-        <button data-page="train"><svg><use href="#i-wave"/></svg><span>Train</span></button>
+        <button data-page="train" hidden><svg><use href="#i-wave"/></svg><span>Train</span></button>
         <button data-page="dictionary"><svg><use href="#i-book"/></svg><span>Dictionary</span></button>
         <button data-page="history"><svg><use href="#i-clock"/></svg><span>History</span></button>
         <button data-page="about"><svg><use href="#i-info"/></svg><span>About</span></button>
@@ -56,6 +56,11 @@
             <i style="height:28px;animation-delay:-.1s"></i><i style="height:46px;animation-delay:-.5s"></i><i style="height:64px;animation-delay:-.3s"></i>
             <i style="height:40px;animation-delay:-.8s"></i><i style="height:56px;animation-delay:-.2s"></i><i style="height:30px;animation-delay:-.6s"></i>
           </div>
+        </div>
+        <div class="card model-note" id="model-note" hidden>
+          <div class="grow"><b>A more accurate speech model is available</b><span>Cohere Transcribe 2 Nano is better with accents, names and punctuation. It's a one-time <span id="model-note-size">515</span> MB download, and you can switch back any time in Settings.</span></div>
+          <button class="btn ghost small" id="model-note-later" type="button">Not now</button>
+          <button class="btn primary small" id="model-note-switch" type="button">Switch to Cohere</button>
         </div>
         <div class="stats">
           <div class="card stat"><b id="st-words">0</b><span>words dictated</span></div>

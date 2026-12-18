@@ -40,6 +40,9 @@ function showPage(name) {
 
 $("#open-guide").addEventListener("click", (e) => { e.preventDefault(); showPage("guide"); });
 
+// Train is hidden until it works with the Cohere model (the default). Its code stays.
+const TRAIN_SHOWN = false;
+
 // ---------- Settings ----------
 async function save(patch) {
   status.settings = { ...status.settings, ...patch };
@@ -53,11 +56,13 @@ document.querySelectorAll("select[data-num-key]").forEach((sel) =>
   sel.addEventListener("change", () => save({ [sel.dataset.numKey]: Number(sel.value) }))
 );
 $("#trigger").addEventListener("change", (e) => save({ trigger: e.target.value }));
-$("#model-kind").addEventListener("change", (e) => save({ model: e.target.value }).then(refresh));
+$("#model-kind").addEventListener("change", (e) => save({ model: e.target.value, modelNoteSeen: true }).then(refresh));
+$("#model-note-switch").addEventListener("click", () => save({ model: "cohere", modelNoteSeen: true }).then(refresh));
+$("#model-note-later").addEventListener("click", () => save({ modelNoteSeen: true }).then(refresh));
 
 const MODEL_HELP = {
-  parakeet: "NVIDIA Parakeet v3. Very fast on every computer. English and 24 other European languages. Supports Train.",
-  cohere: "Cohere Transcribe 2 Nano. Better with accents, names and punctuation. 14 languages: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean and Vietnamese. Train doesn't work with it yet.",
+  parakeet: "NVIDIA Parakeet v3. Very fast on every computer. English and 24 other European languages.",
+  cohere: "Cohere Transcribe 2 Nano. Better with accents, names and punctuation. 14 languages: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean and Vietnamese.",
 };
 function renderModelChoice() {
   const s = status.settings;
@@ -66,6 +71,9 @@ function renderModelChoice() {
   let help = MODEL_HELP[s.model || "cohere"];
   if ((s.model || "cohere") === "parakeet" && !status.cohereDownloaded) help += ` Cohere is a one-time ${status.cohereSizeMb} MB download when you pick it.`;
   $("#model-help").textContent = help;
+  // People updating from a version without Cohere stay on Parakeet until they choose.
+  $("#model-note").hidden = s.model !== "parakeet" || s.modelNoteSeen;
+  if (status.cohereSizeMb) $("#model-note-size").textContent = status.cohereSizeMb;
   const cohere = s.model === "cohere";
   $("#t-model-note").hidden = !cohere;
   document.querySelector('#page-train [data-go="words"]').disabled = cohere;
@@ -206,7 +214,7 @@ function renderHistory() {
     const txt = el("div", { className: "txt selectable", textContent: h.text });
     const grow = el("div", { className: "grow" }, txt, el("div", { className: "meta", textContent: `${timeAgo(h.ts)} · ${h.duration.toFixed(1)}s` }));
     const tools = el("div", { className: "tools-r" });
-    if (status && status.settings.learnFromCorrections) {
+    if (TRAIN_SHOWN && status && status.settings.learnFromCorrections) {
       const fix = el("button", { className: "btn small", type: "button", textContent: "Fix", title: "Correct this dictation" });
       fix.onclick = () => editHistory(h, txt, grow, fix);
       tools.append(fix);

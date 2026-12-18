@@ -126,6 +126,8 @@ pub struct Settings {
     pub remove_words: Vec<String>,
     /// History shows a Fix button, and corrections there can become Dictionary entries.
     pub learn_from_corrections: bool,
+    /// The one-time Home note about the Cohere model was dismissed (or the model was changed).
+    pub model_note_seen: bool,
     /// Names and terms the decoder listens for (Train). Empty = plain decoding, as before.
     pub words: Vec<String>,
     /// How strongly to lean towards those words, tuned by Train to the user's voice.
@@ -160,6 +162,7 @@ impl Default for Settings {
             replacements: Vec::new(),
             remove_words: Vec::new(),
             learn_from_corrections: false,
+            model_note_seen: false,
             words: Vec::new(),
             word_strength: 1.0,
             trained_at: 0,

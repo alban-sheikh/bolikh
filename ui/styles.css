@@ -307,3 +307,8 @@ code, .code { font-family: var(--mono); font-size: 12.5px; background: var(--pan
 .t-ex .was { color: var(--text-3); font-size: 13px; }
 .t-ex .now { font-weight: 500; }
 .t-ex ins { text-decoration: none; color: var(--good); font-weight: 600; }
+
+.model-note { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; margin-top: 14px; padding: 14px 18px; }
+.model-note .grow { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.model-note .grow > span { color: var(--text-2); font-size: 13px; }
+.nav button[hidden] { display: none; }

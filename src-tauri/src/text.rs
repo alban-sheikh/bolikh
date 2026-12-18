@@ -75,7 +75,8 @@ fn end_sentence(text: &str) -> String {
     }
     let start = out.rfind(|c: char| matches!(c, '.' | '?' | '!' | '\n' | ':' | ';')).map_or(0, |i| i + 1);
     let last: Vec<&str> = out[start..].split_whitespace().collect();
-    if last.len() < 4 {
+    // Sums, code and paths ("two + two = four", "src/main.rs") don't get a full stop.
+    if last.len() < 4 || out[start..].contains(['=', '+', '*', '/', '\\', '_', '|', '<', '>', '{', '}', '[', ']']) {
         return out;
     }
     let word = |i: usize| last[i].trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase();
@@ -1399,6 +1400,25 @@ mod tests {
         // Without "Bolikh" these stay as words when the lead word is needed.
         assert_eq!(process("We start a new line of products.", &lead), "We start a new line of products.");
         assert_eq!(process("Is there a line break in the file?", &lead), "Is there a line break in the file?");
+    }
+
+
+    /// Checks every guide example: BOLIKH_PAIRS is a JSON list of [said, typed] pairs
+    /// (python3 scripts/build-guide.py --pairs writes it).
+    #[test]
+    #[ignore]
+    fn guide_pairs() {
+        let Ok(path) = std::env::var("BOLIKH_PAIRS") else { return };
+        let pairs: Vec<(String, String)> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let s = settings();
+        let bad: Vec<String> = pairs
+            .iter()
+            .filter_map(|(said, typed)| {
+                let got = process(said, &s);
+                (got != *typed).then(|| format!("{said:?}\n  guide: {typed:?}\n  typed: {got:?}"))
+            })
+            .collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
 }

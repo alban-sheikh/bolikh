@@ -6,6 +6,9 @@ Bolikh includes or downloads the following third-party components.
 |---|---|---|
 | [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | Speech recognition model | CC-BY-4.0 (commercial use permitted with attribution) |
 | [ONNX export by istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) | Model files downloaded at first launch | CC-BY-4.0 |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Speech recognition model (default) | Apache-2.0 |
+| [INT8 ONNX export by investguy](https://huggingface.co/investguy/cohere-transcribe-2.0-nano-int8-onnx) | Model files downloaded when Cohere is used | Apache-2.0 |
+| [ndarray](https://github.com/rust-ndarray/ndarray), [RustFFT](https://github.com/ejmahler/RustFFT), [sys-locale](https://github.com/1Password/sys-locale) | Cohere audio features, system languages | MIT/Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) via [ort](https://github.com/pykeio/ort) | Model inference | MIT / Apache-2.0 |
 | [transcribe-rs](https://github.com/cjpais/transcribe-rs) | Parakeet decoding | MIT |
 | [handy-keys](https://crates.io/crates/handy-keys) | Global hotkeys | MIT |

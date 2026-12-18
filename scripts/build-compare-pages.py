@@ -45,7 +45,7 @@ APPS = {
              ("Does Wispr Flow work offline?",
               "Wispr Flow’s own help pages say transcription needs an internet connection, because speech is "
               "processed on its servers. Bolikh works offline after a one-time download of its speech model "
-              "(about 515 MB)."),
+              "(about 519 MB)."),
              ("What will I miss if I switch from Wispr Flow to Bolikh?",
               "Phone apps, AI rewriting, team features and languages outside Bolikh’s 30. Bolikh "
               "keeps to one job: typing what you say, cleaned up, in any app.")],
